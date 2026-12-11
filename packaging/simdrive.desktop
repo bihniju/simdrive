@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=simdrive
+GenericName=iOS Simulator Viewer
+Comment=Viewer and co-driver for simbox iOS simulators
+Exec=simdrive
+Icon=simdrive
+Terminal=false
+Categories=Development;Utility;
+Keywords=ios;simulator;simbox;viewer;
+StartupWMClass=simdrive
+StartupNotify=true

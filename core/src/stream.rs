@@ -29,6 +29,25 @@ pub struct Frame {
 }
 
 #[derive(Debug, Clone)]
+pub struct StreamParams {
+    pub width: u32,
+    pub fps: u32,
+    pub host: Option<String>,
+    pub token: Option<String>,
+}
+
+impl Default for StreamParams {
+    fn default() -> Self {
+        Self {
+            width: 900,
+            fps: 20,
+            host: None,
+            token: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub enum LiveCmd {
     TouchDown(f32, f32),
@@ -40,6 +59,7 @@ pub enum LiveCmd {
     Wheel(f32, f32, f32, f32),
     KeyFrame,
     SetDevice(String),
+    SetParams(StreamParams),
     Shutdown,
 }
 
@@ -116,15 +136,34 @@ fn cmd_to_json(cmd: &LiveCmd) -> Option<serde_json::Value> {
             Some(serde_json::json!({"t": "wheel", "m": 1, "dx": dx, "dy": dy, "x": x, "y": y}))
         }
         LiveCmd::KeyFrame => Some(serde_json::json!({"t": "key-frame"})),
-        LiveCmd::SetDevice(_) | LiveCmd::Shutdown => None,
+        LiveCmd::SetDevice(_) | LiveCmd::Shutdown | LiveCmd::SetParams(_) => None,
     }
 }
 
 fn resolve_target(
     backend: &SimboxBackend,
     wanted: &Option<String>,
+    params: &StreamParams,
     ev: &std::sync::mpsc::Sender<StreamEvent>,
 ) -> Option<(String, String, String)> {
+    if let (Some(host), Some(token)) = (&params.host, &params.token) {
+        // Remote-serve override: skip local status entirely, but still
+        // need the device id list (local simbox or remote? local list is
+        // the source of ids; if unavailable the caller retries).
+        match backend.list_devices() {
+            Ok(devices) if !devices.is_empty() => {
+                let chosen = match wanted {
+                    Some(name) => devices
+                        .iter()
+                        .find(|d| &d.name == name)
+                        .or_else(|| devices.first()),
+                    None => devices.first(),
+                };
+                return chosen.map(|d| (host.clone(), token.clone(), d.id.clone()));
+            }
+            _ => return None,
+        }
+    }
     let (host, token) = match backend.serve_status() {
         Some(v) => v,
         None => {
@@ -171,12 +210,14 @@ fn sleep_polling(
     cmd_rx: &Receiver<LiveCmd>,
     dur: Duration,
     pending_device: &mut Option<String>,
+    pending_params: &mut Option<StreamParams>,
 ) -> bool {
     let deadline = Instant::now() + dur;
     loop {
         match cmd_rx.try_recv() {
             Ok(LiveCmd::Shutdown) => return true,
             Ok(LiveCmd::SetDevice(name)) => *pending_device = Some(name),
+            Ok(LiveCmd::SetParams(p)) => *pending_params = Some(p),
             Ok(_) => {}
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => return true,
@@ -193,12 +234,15 @@ pub fn spawn(
     frame_slot: FrameSlot,
     ev_tx: std::sync::mpsc::Sender<StreamEvent>,
     initial_device: Option<String>,
-    wake: egui::Context,
+    initial_params: StreamParams,
+    wake: Arc<dyn Fn() + Send + Sync>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let backend = SimboxBackend;
         let mut wanted: Option<String> = initial_device;
         let mut pending: Option<String> = None;
+        let mut params = initial_params;
+        let mut pending_params: Option<StreamParams> = None;
         let mut backoff = Duration::from_millis(500);
         let mut seq: u64 = 0;
 
@@ -206,22 +250,37 @@ pub fn spawn(
             if let Some(p) = pending.take() {
                 wanted = Some(p);
             }
-            let (host, token, device_id) = match resolve_target(&backend, &wanted, &ev_tx) {
+            if let Some(p) = pending_params.take() {
+                params = p;
+            }
+            let (host, token, device_id) = match resolve_target(&backend, &wanted, &params, &ev_tx)
+            {
                 Some(v) => v,
                 None => {
-                    if sleep_polling(&cmd_rx, Duration::from_secs(3), &mut pending) {
+                    if sleep_polling(
+                        &cmd_rx,
+                        Duration::from_secs(3),
+                        &mut pending,
+                        &mut pending_params,
+                    ) {
                         break 'outer;
                     }
                     continue 'outer;
                 }
             };
-            let url = format!("ws://{host}/ws/{device_id}?codec=jpeg&w=900&q=1&fps=20&t={token}");
-            let _ = ev_tx.send(StreamEvent::Log(format!("connecting {url}")));
+            let url = format!(
+                "ws://{host}/ws/{device_id}?codec=jpeg&w={}&q=1&fps={}&t={token}",
+                params.width, params.fps
+            );
+            let _ = ev_tx.send(StreamEvent::Log(format!(
+                "connecting ws://{host}/ws/{device_id}?codec=jpeg&w={}&q=1&fps={}&t=REDACTED",
+                params.width, params.fps
+            )));
             let tcp = match TcpStream::connect(&host) {
                 Ok(s) => s,
                 Err(e) => {
                     let _ = ev_tx.send(StreamEvent::Disconnected(format!("tcp connect: {e}")));
-                    if sleep_polling(&cmd_rx, backoff, &mut pending) {
+                    if sleep_polling(&cmd_rx, backoff, &mut pending, &mut pending_params) {
                         break 'outer;
                     }
                     backoff = (backoff * 2).min(Duration::from_secs(5));
@@ -236,7 +295,7 @@ pub fn spawn(
                 Ok((ws, _resp)) => ws,
                 Err(e) => {
                     let _ = ev_tx.send(StreamEvent::Disconnected(format!("ws handshake: {e}")));
-                    if sleep_polling(&cmd_rx, backoff, &mut pending) {
+                    if sleep_polling(&cmd_rx, backoff, &mut pending, &mut pending_params) {
                         break 'outer;
                     }
                     backoff = (backoff * 2).min(Duration::from_secs(5));
@@ -247,7 +306,7 @@ pub fn spawn(
                 .get_ref()
                 .set_read_timeout(Some(Duration::from_millis(50)));
             let _ = ev_tx.send(StreamEvent::Connected);
-            wake.request_repaint();
+            (wake)();
             backoff = Duration::from_millis(500);
             let mut last_frame_at = Instant::now();
             let mut last_keyframe_at = Instant::now() - Duration::from_secs(10);
@@ -260,6 +319,10 @@ pub fn spawn(
                         Ok(LiveCmd::Shutdown) => break 'outer,
                         Ok(LiveCmd::SetDevice(name)) => {
                             pending = Some(name);
+                            break 'inner;
+                        }
+                        Ok(LiveCmd::SetParams(p)) => {
+                            pending_params = Some(p);
                             break 'inner;
                         }
                         Ok(cmd) => {
@@ -314,7 +377,7 @@ pub fn spawn(
                                         };
                                         if frame_slot.store(frame) {
                                             last_frame_at = Instant::now();
-                                            wake.request_repaint();
+                                            (wake)();
                                         }
                                     }
                                     Err(e) => {
@@ -339,7 +402,7 @@ pub fn spawn(
                                 }
                                 _ => {}
                             }
-                            wake.request_repaint();
+                            (wake)();
                         }
                     }
                     Ok(Message::Ping(p)) => {
@@ -363,7 +426,7 @@ pub fn spawn(
                 }
             }
             // Reconnect with backoff, polling for shutdown/device changes.
-            if sleep_polling(&cmd_rx, backoff, &mut pending) {
+            if sleep_polling(&cmd_rx, backoff, &mut pending, &mut pending_params) {
                 break 'outer;
             }
             backoff = (backoff * 2).min(Duration::from_secs(5));

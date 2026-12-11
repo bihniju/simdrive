@@ -1,0 +1,107 @@
+# simdrive UI redesign
+
+Goal: a desktop UI in the class of the OpenCode desktop and Expo Orbit:
+device-first, live previews, one obvious primary action per screen, and a
+consistent design-token system. Reference patterns only — no code is copied
+from those projects.
+
+## Evidence gathered
+
+- Upstream OpenCode Desktop is Electron + SolidJS; the Rune build on the
+  maintainer machine is a Tauri (Rust) shell and measured about 177 MB RSS.
+- Expo Orbit is a simulator manager: device list, live preview, instant
+  app launch via file picker or drag-and-drop. Linux is not supported there;
+  simdrive adopts the interaction pattern, not the code.
+- The x86sim serve web UI already proves a browser can decode the JPEG
+  stream and send touch at full speed.
+
+## Stack decision (gated)
+
+Tauri 2 shell + Solid frontend, reusing simdrive-core for all simbox,
+stream, arbiter and config logic. Gate: the spike must measure at most
+200 MB RSS on the maintainer machine; otherwise the egui shell (about
+70 MB) remains the shipped UI and gets the same token-driven redesign.
+
+## Layout (Orbit-inspired, one window)
+
+    +--------+-----------------------------------+------------------+
+    | rail   |  canvas / home grid               | inspector tabs   |
+    | logo   |  (live device, aspect preserved)  | Controls | Apps  |
+    | Home   |                                   | AX | System      |
+    | devices|  takeover banner when human       | Console          |
+    | cards  |                                   |                  |
+    | + New  +-----------------------------------+------------------+
+    | host   |  bottom drawer (log/console)      |                  |
+    +--------+-----------------------------------+------------------+
+
+- Left rail: navigation (Home, Viewer), device cards with state dot,
+  model, and a low-rate screenshot thumbnail while Home is visible;
+  New Device button; host footer (serve pid, free RAM/disk).
+- Center: the entered device. Home replaces it with a device grid:
+  big Enter card per device, create-device form, host health cards.
+- Right inspector: tabbed sections mirroring the egui panel groups
+  (Controls, Apps, AX tree with overlay toggle, System, Console).
+- Bottom drawer: session log and console output, collapsible to zero
+  height; collapsed by default in the viewer.
+- Top bar: device selector, agent/human pill, Release button, stream
+  stats (fps, frame size), settings. Human takeover shows an amber
+  banner over the canvas and flips the pill.
+
+## Design tokens (single source, adapted from expo-design-system)
+
+Every repeated visual value is a token; components import tokens, screens
+import components. No hardcoded hex, font sizes or spacing outside the
+token file (one-off optical nudges allowed with a comment).
+
+    colors:  bg        #14161c (window)   panel    #1b1e26
+             canvasbg  #1c1e24            border   #262a35 / #363c4d
+             label     #e8eaf0            muted    #8b93a7
+             accent    #ff8a2a (brand)    ok       #50c878
+             warn      #ffaa3c            danger   #e0564b
+    spacing: 4pt grid — xs 4, sm 8, md 12, lg 16, xl 24, xxl 32
+    radius:  sm 6, md 10, lg 14, pill 999
+    type:    Inter (bundled); title 20/600, heading 15/600,
+             body 13/400, small 12/400, mono 11/400 for logs
+    motion:  fast 120ms (press), base 220ms (panels/drawer), slow 360ms
+
+Light theme mirrors the same token names with light values; components
+never reference raw colors.
+
+## Component contract
+
+Primitives (each: variants, sizes sm/md, states default/hover/disabled/
+busy, last-merged style override, accessible label):
+
+- Button (primary / secondary / ghost / destructive)
+- IconButton (icon-only always carries an aria-label)
+- Card, Badge (state dot + label), Pill (agent/human gate)
+- SegmentedControl (stream quality, fidelity, tabs)
+- Toggle, SliderRow (fold angle), TextField, SearchField
+- DeviceCard (thumbnail, state, primary Enter action, overflow menu)
+- Toast stack (errors also land in the log; never toast-only)
+- ConfirmDialog (destructive actions only: delete device, unenroll)
+
+A view earns promotion into the shared set when it appears in two or more
+screens with a nameable role; one-off screen fragments stay colocated.
+
+## Anti-patterns to avoid (from the expo-design-system audit list)
+
+- Everything-as-cards: group with background and hairlines, not boxes
+  inside boxes inside boxes.
+- Emoji iconography: use an icon set (Lucide) consistently.
+- Spinner-everywhere: every screen has loaded/empty/error states; the
+  viewer keeps showing the last frame instead of blanking.
+- Decorative hero headers pushing the primary task below the fold: the
+  device IS the hero on the viewer screen.
+
+## Interaction requirements
+
+- Primary viewer action: click/tap the canvas — first touch takes over
+  from the agent (gate flips, banner appears), drags become swipes,
+  wheel scrolls, typing goes to the focused device field.
+- Keyboard: Ctrl+1 Home, Ctrl+2 Viewer, F5 AX snapshot; canvas keys only
+  while driving and not typing in a form field.
+- Every destructive or hard-to-reverse control (delete, stop, unenroll,
+  serve stop) confirms; every long action (boot, install, create) shows
+  progress in the log drawer and can be followed there.
+- Tokens never render: serve URLs in the UI are shown redacted.

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>simdrive</title>
+<style>
+  html,body{margin:0;height:100%;background:#14161c;color:#e8eaf0;font-family:system-ui,sans-serif}
+  header{display:flex;gap:12px;align-items:center;padding:8px 14px;border-bottom:1px solid #262a35}
+  header b{font-size:16px} .muted{color:#8b93a7;font-size:12px}
+  .pill{padding:2px 10px;border-radius:999px;font-weight:700;color:#000;background:#50c878;font-size:12px}
+  .pill.human{background:#ffaa3c}
+  main{display:flex;height:calc(100% - 41px)}
+  #stage{flex:1;display:flex;align-items:center;justify-content:center;background:#1c1e24;position:relative}
+  canvas{max-width:100%;max-height:100%;background:#000}
+  #banner{position:absolute;top:10px;left:12px;color:#ffaa3c;font-weight:700;font-size:13px}
+  aside{width:300px;border-left:1px solid #262a35;padding:12px;overflow:auto}
+  button{background:#262a35;color:#e8eaf0;border:1px solid #363c4d;border-radius:8px;padding:6px 12px;cursor:pointer}
+  button:hover{background:#303646}
+  #log{font-family:monospace;font-size:11px;white-space:pre-wrap;color:#9aa3b8}
+</style>
+</head>
+<body>
+<header>
+  <b>simdrive</b><span class="muted">Tauri spike</span>
+  <select id="device"></select>
+  <button id="connect">Connect</button>
+  <span id="mode" class="pill">AGENT DRIVING</span>
+  <button id="release">Release</button>
+  <span id="stats" class="muted">idle</span>
+</header>
+<main>
+  <section id="stage">
+    <div id="banner"></div>
+    <canvas id="view" width="528" height="1146"></canvas>
+  </section>
+  <aside>
+    <h3>Log</h3>
+    <div id="log"></div>
+  </aside>
+</main>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

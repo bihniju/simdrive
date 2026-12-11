@@ -1,0 +1,19 @@
+simdrive
+=======
+
+simdrive is an independent viewer and control client. It does not contain,
+distribute, or bundle the simbox / x86sim software, Apple runtimes, Xcode
+components, or any Apple proprietary assets.
+
+To use simdrive you need a separately obtained installation of simbox
+(https://github.com/anshpay/simbox), which is distributed under its own
+license terms (source-available, non-commercial at time of writing). You are
+responsible for complying with the simbox license and with Apple's license
+terms for any simulator runtimes or Xcode-derived components you use with it.
+
+Apple, iPhone, iPad, watchOS, tvOS and visionOS are trademarks of Apple Inc.
+simdrive is not affiliated with or endorsed by Apple Inc. or by the simbox
+project.
+
+The live-stream protocol documented in docs/PROTOCOL.md was reverse-engineered
+from the observable behaviour of the x86sim serve web UI for interoperability.
