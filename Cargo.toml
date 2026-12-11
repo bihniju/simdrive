@@ -1,0 +1,21 @@
+[package]
+name = "simdrive"
+version = "0.1.0"
+edition = "2021"
+description = "Lightweight Rust viewer + co-driver for local simbox iOS simulators"
+license = "MIT"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "clipboard"] }
+egui = { version = "0.38", default-features = false, features = ["default_fonts"] }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
