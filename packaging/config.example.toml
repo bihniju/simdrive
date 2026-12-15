@@ -1,0 +1,25 @@
+# simdrive configuration example.
+# Copy to ~/.config/simdrive/config.toml and adjust.
+# All keys are optional; these are the shipped defaults.
+
+# Device re-attached when attach_on_start is true.
+# last_device = "iphone18pro"
+
+# Stream request size/rate. Gauge presets in the UI write these two:
+# Eco = 540/10, Balanced = 900/20 (default), High = 1200/30.
+stream_width = 900
+stream_fps = 20
+
+# dark | light | system
+theme = "dark"
+
+# Where screenshots and session recordings are saved.
+# Empty = recordings go to ~/Videos/simdrive.
+# screenshot_dir = "/home/you/Pictures/simdrive"
+
+# Remote x86sim serve endpoint (leave unset for local simbox).
+# serve_host = "192.168.1.50:7380"
+# serve_token = ""   # only if that serve requires one; never commit a real token
+
+# Open the last device in the viewer instead of Home at launch.
+attach_on_start = false

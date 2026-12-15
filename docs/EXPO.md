@@ -47,9 +47,14 @@ real-world setup):
   the IPA and install the inner `.app` (next section) to sanity-check
   release bits.
 
-For fully local builds there is also the xtool route that simbox
-integrates (`simbox native setup-xcode`); see the simbox upstream docs.
-Cloud EAS is the least surprising path on Linux.
+For fully local builds there is also simbox's xtool-based toolchain:
+`simbox dev status` inventories Swift/xtool/SDK, `simbox dev setup`
+installs or repairs it, and `simbox dev build` / `simbox dev run`
+build, install and launch RN/Expo apps on Linux with no cloud round
+trip; `simbox dev metro` manages Metro for Fast Refresh and
+`simbox dev ship` builds/signs/uploads releases. See `simbox dev --help`
+and [SETTINGS.md](SETTINGS.md). Cloud EAS remains the least surprising
+path on Linux if you do not want a local toolchain.
 
 ## 3. Build and install the dev client
 

@@ -17,6 +17,7 @@ notes call out where that matters.
 ## 1. Install simbox and verify it
 
     # upstream instructions: https://github.com/anshpay/simbox
+    simbox doctor                # host readiness: disk, RAM, tools (add --json if you like)
     simbox native devices        # should run and list devices (possibly none yet)
     simbox native presets        # device presets you can create from
 
@@ -93,6 +94,9 @@ Sanity-check the gate from a terminal (this is what agents run):
 - **Something looks wrong:** [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 - **Low RAM / weak GPU:** [PERFORMANCE.md](PERFORMANCE.md) — stream
   presets, lean mode, pause-on-hidden, and the measured footprint.
+- **Every setting explained:** [SETTINGS.md](SETTINGS.md) — simdrive
+  config file, simbox presets/GPU/fidelity/serve/turbo, environment
+  variables, and where every file lives.
 
 ## Updating and uninstalling
 

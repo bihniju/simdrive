@@ -98,6 +98,7 @@ The `simdrive` binary in the repository root is the headless CLI (gate, screensh
 
     # one-time: verify your machine, create and boot a device (simbox)
     packaging/doctor.sh
+    simbox doctor
     simbox native presets
     simbox native create iphone18pro --preset <alias from presets>
     simbox native boot iphone18pro
@@ -191,6 +192,7 @@ See CONTRIBUTING.md. Security notes in SECURITY.md (especially token handling).
 - [docs/EXPO.md](docs/EXPO.md) — Expo/React Native: EAS builds, Metro, installs, IPAs.
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — why native beats browser control, measured footprint, tuning knobs.
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — every failure we actually hit, and the fix.
+- [docs/SETTINGS.md](docs/SETTINGS.md) — every setting: simdrive config, simbox presets/GPU/fidelity/serve, env vars, file locations, recommended 8 GB profile.
 - [docs/MCP.md](docs/MCP.md) — the `simdrive mcp` server and agent cursor.
 - [docs/PROTOCOL.md](docs/PROTOCOL.md) — the x86sim serve wire protocol simdrive speaks.
 - [docs/UI.md](docs/UI.md) — UI design system and status.
