@@ -12,7 +12,7 @@ Rust does the streaming, device control and gate. The UI is a SolidJS app render
 
 Agents can boot and drive simulators, but you cannot see what they are doing, and you cannot grab the wheel when they get stuck. simdrive is the missing window: live frames, the full simbox control surface, and a takeover gate that agents respect.
 
-- **Low overhead** — ~109 MB RSS with a live 896x1948 stream, 0% idle CPU on a static screen. No Electron, no Node at runtime, no browser tab.
+- **Lower than Electron, not tiny** — ~250 MB PSS with a live 896x1948 stream and 0% idle CPU on a static screen. WebKitGTK alone costs ~160 MB here; no Electron, no Node at runtime.
 - **Honest gate** — any human input flips the arbiter to `human`; `simdrive check` exits 10 so agents pause. Release hands it back.
 - **One device at a time** — the home screen lists every simulator; entering one attaches the stream and the inspector to it.
 
@@ -99,18 +99,21 @@ State lives in `~/.local/share/simdrive/state.json`. Any human touch or control 
 
 ## Footprint
 
-Measured on a Kali laptop (XFCE, Intel HD 620, 7 GB RAM) against a running iPhone 18 Pro simulator at 896x1948:
+Measured on a Kali laptop (XFCE, Intel HD 620, 7 GB RAM) against a running iPhone 18 Pro simulator at 896x1948. The numbers are PSS, which splits shared pages between processes; summing RSS overcounts the same pages.
 
-| Process | RSS |
+| Process | PSS |
 |---|---|
-| `simdrive-desktop` (Rust) | 41–44 MB |
-| WebKit web process (Solid UI) | 53–56 MB |
-| WebKit network process | 10–12 MB |
-| **Total** | **~109 MB** |
+| `simdrive-desktop` (Rust + WebKit UI process) | ~87 MB |
+| WebKit web process (Solid UI and canvas) | ~150 MB |
+| WebKit network process | ~28 MB |
+| **Total** | **~265 MB** |
 
+Most of that is WebKit's floor, not simdrive: a blank WebKitGTK 2.52 window on this machine measures ~160 MB PSS (73 MB UI process, 70 MB web process, 19 MB network). The app adds roughly 50–100 MB for the Solid UI, the canvas and the frame pipeline.
+
+- Lean mode: `JSC_useJIT=0` brings the same window to ~215–240 MB; the UI is light enough that the difference is hard to notice.
 - Binary: 7.5 MB stripped.
 - Idle CPU: 0 ticks over 5 s on a static screen.
-- The earlier egui build used ~70 MB; the webview buys the UI quality for ~40 MB.
+- The earlier egui shell was ~70 MB total; the webview buys the UI quality at roughly 2–3x the RAM.
 
 That excludes the simulator itself: simbox/x86sim uses roughly 1.4–2.8 GiB depending on preset.
 

@@ -8,7 +8,8 @@ from those projects.
 ## Evidence gathered
 
 - Upstream OpenCode Desktop is Electron + SolidJS; the Rune build on the
-  maintainer machine is a Tauri (Rust) shell and measured about 177 MB RSS.
+  maintainer machine is a Tauri (Rust) shell and measured about 250 MB PSS
+  (WebKitGTK's blank-window floor there is about 160 MB).
 - Expo Orbit is a simulator manager: device list, live preview, instant
   app launch via file picker or drag-and-drop. Linux is not supported there;
   simdrive adopts the interaction pattern, not the code.
@@ -21,6 +22,8 @@ Tauri 2 shell + Solid frontend, reusing simdrive-core for all simbox,
 stream, arbiter and config logic. Gate: the spike must measure at most
 200 MB RSS on the maintainer machine; otherwise the egui shell (about
 70 MB) remains the shipped UI and gets the same token-driven redesign.
+  Measured PSS for the final Tauri build is ~265 MB, so the gate is not met
+  on this machine. See the Status section.
 
 ## Layout (Orbit-inspired, one window)
 
@@ -108,12 +111,15 @@ screens with a nameable role; one-off screen fragments stay colocated.
 
 ## Status (v0.2.0)
 
-Shipped as specified, with one deliberate change: the gate was overridden.
-The spike first measured ~396 MB, but that was a Vite dev-server artifact;
-with the frontend embedded, the same window measures ~109 MB total
-(41-44 MB Rust + 53-56 MB WebKit web + 10-12 MB network). That is under
-the 200 MB gate, so Tauri 2 + Solid is the shipped UI and the egui shell
-is retired.
+Shipped as specified, except for the RAM gate. The spike first measured
+~396 MB, but that was a Vite dev-server artifact; the "109 MB" reading that
+justified overriding the gate was not reproducible — it did not account for
+WebKit's PSS. The same window measures ~265 MB PSS
+(87 MB Rust/UI process + 150 MB WebKit web + 28 MB network). That is over
+the 200 MB gate on this machine; a blank WebKitGTK window already costs
+~160 MB, so the gate cannot be met with a webview here. Tauri 2 + Solid is
+still the current UI, and the egui shell is retired, but the
+gate decision is being revisited with the corrected numbers.
 
 Implemented from this spec:
 
