@@ -2,8 +2,11 @@ import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { Device, FrameLike, SnapshotLike } from "./lib/types";
 import type { PairInfo } from "./lib/api";
 import { act, applyTheme, boot, enterDevice, installBundle, leaveViewer, refreshDevices } from "./lib/actions";
+import { initAgent } from "./lib/agent";
 import { invoke, listen } from "./lib/api";
 import { pushConsole, pushLog, setState, state, toast } from "./lib/store";
+import { AgentCursor } from "./components/AgentCursor";
+import { CommandPalette } from "./components/CommandPalette";
 import { ConfirmDialog, Toasts } from "./components/ui";
 import { NewDeviceDialog, SettingsDialog } from "./components/Dialogs";
 import { Home } from "./components/Home";
@@ -116,6 +119,7 @@ export default function App() {
           pushLog("stream state: " + JSON.stringify(m.value));
         }
       }));
+      initAgent(unsubs);
       await boot();
       void act("hostInfo", {}, false);
     })();
@@ -126,7 +130,12 @@ export default function App() {
       setState("settingsOpen", false);
       setState("newDeviceOpen", false);
       setState("confirm", null);
+      setState("paletteOpen", false);
       return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      setState("paletteOpen", !state.paletteOpen);
     }
     if ((e.ctrlKey || e.metaKey) && e.key === "1") {
       e.preventDefault();
@@ -149,6 +158,12 @@ export default function App() {
   window.addEventListener("keydown", onKey);
 
   createEffect(() => applyTheme(state.config.theme));
+
+  // The MCP bridge needs to know which device is open for default targets.
+  createEffect(() => {
+    const device = state.view === "viewer" ? state.current : null;
+    void invoke("set_current_device", { device }).catch(() => {});
+  });
 
   onCleanup(() => {
     window.removeEventListener("keydown", onKey);
@@ -185,6 +200,8 @@ export default function App() {
       <NewDeviceDialog />
       <ConfirmDialog />
       <Toasts />
+      <AgentCursor />
+      <CommandPalette />
     </div>
   );
 }

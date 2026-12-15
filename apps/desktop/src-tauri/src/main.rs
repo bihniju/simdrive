@@ -26,6 +26,8 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::Emitter;
 
+mod bridge;
+
 const ICON_PNG: &[u8] = include_bytes!("../../../../assets/icons/simdrive.png");
 const ICON_SVG: &str = include_str!("../../../../assets/icons/simdrive.svg");
 
@@ -242,6 +244,27 @@ fn run_action(
         .0
         .send(action)
         .map_err(|e| format!("worker gone: {e}"))
+}
+
+#[tauri::command]
+fn set_current_device(agent: tauri::State<'_, bridge::AgentState>, device: Option<String>) {
+    agent.set_current(device);
+}
+
+#[tauri::command]
+fn agent_result(
+    agent: tauri::State<'_, bridge::AgentState>,
+    id: u64,
+    ok: bool,
+    result: Option<serde_json::Value>,
+    error: Option<String>,
+) {
+    agent.complete(simdrive_core::control::Reply {
+        id,
+        ok,
+        result,
+        error,
+    });
 }
 
 #[tauri::command]
@@ -594,8 +617,11 @@ fn main() {
     let latest_for_proto = latest.0.clone();
     let thumbs = ThumbCache::default();
     let thumbs_for_proto = thumbs.clone();
+    let agent = bridge::AgentState::default();
+    let agent_for_setup = agent.clone();
     tauri::Builder::default()
         .manage(WorkerTx(act_tx))
+        .manage(agent)
         .manage(latest)
         .manage(StreamState(Mutex::new(None)))
         .manage(thumbs)
@@ -658,6 +684,8 @@ fn main() {
             gate_mode,
             gate_takeover,
             gate_release,
+            set_current_device,
+            agent_result,
             config_get,
             config_set,
             stream_connect,
@@ -682,6 +710,7 @@ fn main() {
             let (ev_tx, ev_rx) = mpsc::channel::<CliEvent>();
             let _ = simdrive_core::worker::spawn(rx, ev_tx, Arc::new(|| {}));
             let handle = app.handle().clone();
+            bridge::spawn(handle.clone(), agent_for_setup.clone());
             std::thread::spawn(move || {
                 while let Ok(ev) = ev_rx.recv() {
                     let _ = handle.emit("simdrive://cli", cli_event_json(&ev));

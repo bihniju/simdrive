@@ -147,3 +147,30 @@ Deviations, and why:
   drag-drop event plus path validation, tracked as a follow-up.
 - **Watch pairing and gestures** exist in the backend (`pair`, `unpair`,
   `pairs`, `gesture`) but have no inspector UI yet.
+
+## Status (v0.3)
+
+The four v0.2 deviations above are resolved:
+
+- **Thumbnails on Home** - the Rust side screenshots running devices at
+  most every 12 s while Home is mounted and serves the PNG through
+  `thumb://localhost/<id>.png?v=<version>`; the card falls back to the
+  phone glyph.
+- **Device search** - `state.query` filters both the rail and the grid,
+  with `Ctrl+F` focus and an empty-result hint with Clear search.
+- **Drag-and-drop install** - Tauri drag events show a full-window
+  overlay; dropping a `.app` installs it on the card under the pointer
+  (or on the open device in the viewer) through the existing install
+  action.
+- **Watch pairing UI** - a Watch inspector tab with watch/phone pickers,
+  pair, activate, together toggle and unpair; pairs refresh after every
+  mutation. Gestures remain in Controls.
+
+Also added in v0.3:
+
+- **H.264 stream** through WebCodecs (avcC description, length-prefixed
+  samples, monotonic timestamps) with automatic JPEG fallback.
+- **MCP server + agent cursor** - `simdrive mcp` exposes device and
+  `ui.*` tools; the UI draws a blue virtual pointer that moves to the
+  target, ripples on click and dims while a human holds the gate. The
+  agent never moves the real OS cursor and never steals focus.

@@ -8,8 +8,10 @@
 //!   simdrive check               exit 0 = agent may drive, 10 = human took over
 //!   simdrive status              print arbiter state as JSON
 //!   simdrive takeover|release    set arbiter state (same as GUI buttons)
+//!   simdrive mcp                 MCP server for agents over stdio
 
 mod app;
+mod mcp;
 
 use simdrive_core::arbiter::{self, Mode};
 use simdrive_core::{config, simbox};
@@ -26,6 +28,7 @@ fn print_usage() {
     println!("  simdrive check                exit 0 if agent may drive, 10 if human took over");
     println!("  simdrive status               arbiter state JSON");
     println!("  simdrive takeover|release     set arbiter state");
+    println!("  simdrive mcp                  MCP server for agents over stdio");
 }
 
 pub fn desktop_entry(exec: &str) -> String {
@@ -165,6 +168,7 @@ fn main() {
             }
         },
         Some("--uninstall-desktop") => uninstall_desktop(),
+        Some("mcp") => std::process::exit(mcp::serve()),
         Some("--help" | "-h" | "help") => print_usage(),
         _ => {
             let cfg = config::load();

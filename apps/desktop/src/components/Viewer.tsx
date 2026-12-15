@@ -1,4 +1,4 @@
-import { createEffect, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import { invoke } from "../lib/api";
 import { fallbackToJpeg, retryStream, takeover } from "../lib/actions";
 import { H264Player } from "../lib/h264";
@@ -22,6 +22,8 @@ export function Viewer() {
   let frameCount = 0;
   let statAt = performance.now();
   let player: H264Player | null = null;
+  let retryTimer: number | undefined;
+  const [retries, setRetries] = createSignal(0);
 
   const fit = () => {
     if (!canvas || !stageEl) return;
@@ -197,7 +199,19 @@ export function Viewer() {
     void invoke("stream_key", { code, down: false }).catch(() => {});
   };
 
+  // Reconnect automatically after a dropped stream, at most three times.
+  createEffect(on(() => state.stream.error, (err) => {
+    window.clearTimeout(retryTimer);
+    if (!err || !state.current || retries() >= 3) return;
+    retryTimer = window.setTimeout(() => {
+      setRetries((n) => n + 1);
+      void retryStream();
+    }, 5000);
+  }));
+  createEffect(on(() => state.stream.lastFrameAt, (at) => { if (at) setRetries(0); }));
+
   onCleanup(() => {
+    window.clearTimeout(retryTimer);
     loading = false;
     player?.stop();
     player = null;
@@ -227,7 +241,12 @@ export function Viewer() {
           <Show when={!state.stream.error} fallback={
             <>
               <span>{state.stream.error}</span>
-              <button class="btn" onClick={() => void retryStream()}><Icon name="refresh" size={14} />Retry stream</button>
+              <div class="row">
+                <button class="btn" onClick={() => void retryStream()}><Icon name="refresh" size={14} />Retry stream</button>
+                <Show when={retries() < 3}>
+                  <span class="hint">auto-retry {retries() + 1}/3 in 5s</span>
+                </Show>
+              </div>
             </>
           }>
             <span class="spinner" />

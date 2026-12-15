@@ -9,6 +9,7 @@
 
 pub mod arbiter;
 pub mod config;
+pub mod control;
 pub mod simbox;
 pub mod stream;
 pub mod worker;

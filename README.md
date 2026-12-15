@@ -20,12 +20,15 @@ Agents can boot and drive simulators, but you cannot see what they are doing, an
 
 **Home**
 - Every simbox device with state, model, OS, and a live status dot.
+- Live per-device thumbnails (cached screenshots) and instant search across the rail and the grid.
 - Enter a running device, or boot a stopped one and enter it when it is ready.
 - Create simulators from preset, model and GPU pickers; delete with confirmation.
+- Drag a `.app` bundle onto a device card (or the viewer) to install it.
 - Host card: `simbox native serve status`, memory, start/stop serve, control link.
 
 **Viewer**
 - JPEG stream over the x86sim serve WebSocket (`docs/PROTOCOL.md`), latest-frame-wins, identical frames dropped so a static screen costs no repaints.
+- Optional H.264 path through WebCodecs when WebKit supports it; it falls back to JPEG automatically on decoder failure.
 - Canvas input: touch down/move/up, text, HID keys, wheel — normalized coordinates, so it works at any window size.
 - AX snapshot rendered as an overlay on the canvas; every element in the inspector is clickable.
 - Live FPS and resolution in the top bar; it says `idle` when frames stop rather than lying with a stale number.
@@ -35,8 +38,15 @@ Agents can boot and drive simulators, but you cannot see what they are doing, an
 - **Controls** — home/lock/rotate, screenshots, AX snapshot, directional and coordinate swipes, long press, tap by AX ref, text with clear/submit, Face ID pass/fail, orientation, fidelity, trackpad mode, Duo fold posture and angle, watch crown.
 - **Apps** — launch, relaunch, install a `.app`, open a URL.
 - **AX** — snapshot, filter by label/role/app, overlay toggle, tap any element.
+- **Watch** — pair a Watch simulator with an iPhone, activate a pair, toggle `together`, unpair; the list refreshes after every change.
 - **System** — boot/enter/stop/delete, serve controls, GPU selection, benchmark, AOT/runtime status, Xcode path, and a raw `simbox` console.
 - **Console** — output from serve, host info and diagnostics, newest first.
+
+**Agents**
+- `simdrive mcp` is a Model Context Protocol server over stdio: device tools plus `ui.*` tools that operate the simdrive window itself.
+- A visible blue agent cursor moves to each target, clicks with a ripple, and dims when a human takes the gate.
+- The same takeover gate applies: mutating calls return `HUMAN_DRIVING` while a human is driving.
+- See [docs/MCP.md](docs/MCP.md) for the tool list and client configuration.
 
 **Desktop**
 - `simdrive --install-desktop` (or the button in the app) adds a Desktop icon and app-menu entry.
@@ -125,12 +135,14 @@ That excludes the simulator itself: simbox/x86sim uses roughly 1.4–2.8 GiB dep
     |-- src/lib/api.ts      typed Tauri invoke/listen, retry helper
     |-- src/lib/actions.ts  device lifecycle, stream attach, gate, config
     |-- src/lib/store.ts    one reactive store: view, devices, frames, log
-    |-- src/components      Rail, TopBar, Home, Viewer, Inspector, Dialogs
+    |-- src/lib/agent.ts    MCP ui.* operations, the agent cursor, element registry
+    |-- src/components      Rail, TopBar, Home, Viewer, Inspector, AgentCursor, Dialogs
     `-- src/styles.css      design tokens + layout
 
     apps/desktop/src-tauri  Rust shell
     |-- main.rs             commands, stream proxy, custom stream:// protocol,
     |                       worker wiring, desktop entry installer
+    |-- bridge.rs           control socket: device tools + ui.* forwarding
     `-- tauri.conf.json     window, embedded frontend, CSP
 
     core/                   shared, UI-agnostic
@@ -139,6 +151,7 @@ That excludes the simulator itself: simbox/x86sim uses roughly 1.4–2.8 GiB dep
     |-- worker.rs           sequential simbox CLI worker, token-redacted output
     |-- simbox.rs           DeviceBackend trait + simbox CLI implementation
     |-- arbiter.rs          agent/human takeover state (gate file)
+    |-- control.rs          Unix-socket protocol shared with `simdrive mcp`
     `-- config.rs           TOML config
 
 Two processes share one window: the Rust side owns the WebSocket and keeps only the newest JPEG; the frontend loads frames from `stream://localhost/latest.jpg` (a Tauri protocol, so WebKit never sees a mixed-content `ws://` URL) and draws them to a canvas. Tokens stay in Rust and never reach the frontend.
@@ -151,6 +164,9 @@ Two processes share one window: the Rust side owns the WebSocket and keeps only 
     cargo test
     cargo clippy --all-targets -- -D warnings
     cargo fmt --check
+
+    # MCP server (needs the desktop app running for device and UI tools)
+    simdrive mcp
 
 See CONTRIBUTING.md. Security notes in SECURITY.md (especially token handling).
 

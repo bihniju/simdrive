@@ -4,7 +4,8 @@ export type IconName =
   | "grid" | "phone" | "plus" | "refresh" | "play" | "stop" | "trash"
   | "sliders" | "home" | "lock" | "rotate-cw" | "rotate-ccw" | "camera"
   | "scan" | "x" | "chevron-down" | "chevron-left" | "terminal" | "hand"
-  | "zap" | "external" | "search" | "power" | "cpu" | "watch" | "download";
+  | "zap" | "external" | "search" | "power" | "cpu" | "watch" | "download"
+  | "alert" | "copy" | "command";
 
 const paths: Record<IconName, string[]> = {
   grid: ["M3 3h7v7H3z", "M14 3h7v7h-7z", "M14 14h7v7h-7z", "M3 14h7v7H3z"],
@@ -33,6 +34,9 @@ const paths: Record<IconName, string[]> = {
   search: ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "M21 21l-4.3-4.3"],
   power: ["M12 3v9", "M6.3 6.3a8 8 0 1 0 11.4 0"],
   cpu: ["M6 6h12v12H6z", "M9 2v4", "M15 2v4", "M9 18v4", "M15 18v4", "M2 9h4", "M2 15h4", "M18 9h4", "M18 15h4"],
+  alert: ["M12 3L2 21h20z", "M12 9v5", "M12 18h.01"],
+  copy: ["M9 9h11v11H9z", "M5 15H4V4h11v1"],
+  command: ["M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z"],
 };
 
 export function Icon(props: { name: IconName; size?: number; class?: string }) {
