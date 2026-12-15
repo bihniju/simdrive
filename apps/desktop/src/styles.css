@@ -109,7 +109,7 @@ a { color: var(--accent); text-decoration: none; }
 
 /* ---------- topbar ---------- */
 .topbar { display: flex; align-items: center; gap: var(--sp-3); min-height: 56px; padding: 10px 18px; background: var(--panel); border-bottom: 1px solid var(--border); }
-.title-block { flex: 1 1 auto; min-width: 0; }
+.title-block { flex: 1 1 auto; min-width: 0; overflow: hidden; }
 .title { font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .subtitle { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 10px; font-weight: 700; letter-spacing: 0.07em; white-space: nowrap; background: var(--ok-soft); color: var(--ok); border: 1px solid rgba(80, 200, 120, 0.32); }
@@ -329,3 +329,10 @@ a { color: var(--accent); text-decoration: none; }
 .palette-item.active { background: var(--panel-2); border-color: var(--border-2); }
 .palette-item .name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .palette-item .sub { margin-left: auto; font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+/* ---------- quality popover + recording ---------- */
+.quality-menu { left: auto; right: 12px; width: 264px; }
+.icon-btn.rec-on { color: var(--danger); border-color: rgba(224, 86, 75, 0.5); background: var(--danger-soft); }
+.rec-chip { position: absolute; left: 16px; bottom: 16px; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 999px; background: rgba(10, 12, 18, 0.78); border: 1px solid rgba(224, 86, 75, 0.45); color: #ffd9d4; font: 11px var(--mono); backdrop-filter: blur(8px); }
+.rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); animation: rec-pulse 1.2s ease-in-out infinite; }
+@keyframes rec-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+.rec-chip .btn { padding: 2px 8px; }

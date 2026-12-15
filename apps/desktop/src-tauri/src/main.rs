@@ -548,6 +548,85 @@ fn thumb_clear(cache: tauri::State<'_, ThumbCache>) {
     }
 }
 
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    fn val(b: u8) -> Result<u8, String> {
+        match b {
+            b'A'..=b'Z' => Ok(b - b'A'),
+            b'a'..=b'z' => Ok(b - b'a' + 26),
+            b'0'..=b'9' => Ok(b - b'0' + 52),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err("invalid base64 character".to_string()),
+        }
+    }
+    let bytes: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
+    for chunk in bytes.chunks(4) {
+        let mut vals = [0u8; 4];
+        let mut pad = 0usize;
+        for (i, &b) in chunk.iter().enumerate() {
+            if b == b'=' {
+                pad += 1;
+            } else {
+                vals[i] = val(b)?;
+            }
+        }
+        let n = ((vals[0] as u32) << 18)
+            | ((vals[1] as u32) << 12)
+            | ((vals[2] as u32) << 6)
+            | vals[3] as u32;
+        out.push((n >> 16) as u8);
+        if pad < 2 {
+            out.push((n >> 8) as u8);
+        }
+        if pad < 1 {
+            out.push(n as u8);
+        }
+    }
+    Ok(out)
+}
+
+/// Save a session recording (base64 from the frontend MediaRecorder) into
+/// the configured screenshot dir, or ~/Videos/simdrive.
+#[tauri::command]
+async fn save_recording(name: String, data: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let bytes = decode_base64(&data)?;
+        if bytes.is_empty() {
+            return Err("recording was empty".to_string());
+        }
+        let mut safe: String = name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        while safe.starts_with('.') {
+            safe.remove(0);
+        }
+        let file_name = if safe.is_empty() {
+            "recording.webm".to_string()
+        } else {
+            safe
+        };
+        let cfg = simdrive_core::config::load();
+        let dir = match cfg.screenshot_dir {
+            Some(d) if !d.trim().is_empty() => PathBuf::from(d),
+            _ => simdrive_core::simbox::home_dir().join("Videos/simdrive"),
+        };
+        std::fs::create_dir_all(&dir).map_err(|e| format!("recording dir: {e}"))?;
+        let path = dir.join(&file_name);
+        std::fs::write(&path, &bytes).map_err(|e| format!("write recording: {e}"))?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn open_path(path: String) -> Result<(), String> {
     std::process::Command::new("xdg-open")
@@ -699,6 +778,7 @@ fn main() {
             stream_wheel,
             stream_keyframe,
             open_path,
+            save_recording,
             install_desktop
         ])
         .setup(move |app| {

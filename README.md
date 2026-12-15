@@ -29,6 +29,9 @@ Agents can boot and drive simulators, but you cannot see what they are doing, an
 **Viewer**
 - JPEG stream over the x86sim serve WebSocket (`docs/PROTOCOL.md`), latest-frame-wins, identical frames dropped so a static screen costs no repaints.
 - Optional H.264 path through WebCodecs when WebKit supports it; it falls back to JPEG automatically on decoder failure.
+- Stream quality presets (Eco 540px/10fps, Balanced 900px/20fps, High 1200px/30fps) from the top-bar gauge, applied live.
+- The stream pauses while the window is hidden and resumes on return, so a minimized simdrive costs no decode time.
+- Session recording: the record button captures the canvas to WebM/MP4 (MediaRecorder) and saves it to your screenshot directory or `~/Videos/simdrive`.
 - Canvas input: touch down/move/up, text, HID keys, wheel — normalized coordinates, so it works at any window size.
 - AX snapshot rendered as an overlay on the canvas; every element in the inspector is clickable.
 - Live FPS and resolution in the top bar; it says `idle` when frames stop rather than lying with a stale number.
@@ -64,6 +67,8 @@ Download `simdrive-<version>-linux-x86_64.tar.gz` from GitHub Releases, unpack, 
     packaging/install.sh
 
 That installs `simdrive-desktop` and the `simdrive` CLI to `~/.local/bin`, the icon to your icon theme, and Desktop/app-menu entries.
+
+An AppImage build (system libraries bundled) is attached to each GitHub release when available; build your own from the release binaries with `packaging/build-appimage.sh`.
 
 You also need simbox on your PATH: https://github.com/anshpay/simbox (see NOTICE — simbox is licensed separately and is not bundled here).
 

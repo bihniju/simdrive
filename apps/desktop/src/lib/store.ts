@@ -35,6 +35,7 @@ type State = {
   drawerHeight: number;
   drawerFilter: "all" | "err";
   paletteOpen: boolean;
+  recording: boolean;
   agentCursor: { x: number; y: number; visible: boolean; blocked: boolean; clicking: boolean; label: string };
   settingsOpen: boolean;
   newDeviceOpen: boolean;
@@ -81,6 +82,7 @@ export const [state, setState] = createStore<State>({
   drawerHeight: Number(window.localStorage.getItem("simdrive.drawerHeight")) || 148,
   drawerFilter: "all",
   paletteOpen: false,
+  recording: false,
   agentCursor: { x: 0, y: 0, visible: false, blocked: false, clicking: false, label: "" },
   settingsOpen: false,
   newDeviceOpen: false,

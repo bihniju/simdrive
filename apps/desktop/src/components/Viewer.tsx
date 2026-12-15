@@ -2,7 +2,7 @@ import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-
 import { invoke } from "../lib/api";
 import { fallbackToJpeg, retryStream, takeover } from "../lib/actions";
 import { H264Player } from "../lib/h264";
-import { pushLog, setState, state } from "../lib/store";
+import { pushLog, setState, state, toast } from "../lib/store";
 import { Icon } from "./Icon";
 
 const HID: Record<string, number> = {
@@ -25,6 +25,103 @@ export function Viewer() {
   let retryTimer: number | undefined;
   const [retries, setRetries] = createSignal(0);
 
+  // Pause-on-hidden: while the window is minimized/hidden the stream
+  // disconnects (no decode, no frames); returning reconnects. The
+  // auto-retry effect below must not fight this.
+  let hiddenPaused = false;
+  const onVisibility = () => {
+    if (document.hidden) {
+      if (!hiddenPaused && state.view === "viewer" && state.current) {
+        hiddenPaused = true;
+        void invoke("stream_disconnect").catch(() => {});
+        pushLog("stream paused while window is hidden; resumes on return");
+      }
+    } else if (hiddenPaused) {
+      hiddenPaused = false;
+      pushLog("stream resumed");
+      void retryStream();
+    }
+  };
+
+  // Session recording: captureStream + MediaRecorder on the canvas,
+  // saved through the save_recording backend command.
+  let recorder: MediaRecorder | null = null;
+  let recChunks: Blob[] = [];
+  let recStarted = 0;
+  let recTimer: number | undefined;
+  const [recElapsed, setRecElapsed] = createSignal(0);
+  const fmtClock = (s: number) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+  const teeFrame = () => {
+    if (!recorder) return;
+    const c = canvas as unknown as { requestFrame?: () => void };
+    c.requestFrame?.();
+  };
+  const finishRecording = async () => {
+    const rec = recorder;
+    recorder = null;
+    window.clearInterval(recTimer);
+    recTimer = undefined;
+    setState("recording", false);
+    const type = rec?.mimeType || "video/webm";
+    const blob = new Blob(recChunks, { type });
+    recChunks = [];
+    const ext = type.includes("mp4") ? "mp4" : "webm";
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").replace("T", "_");
+    const name = "simdrive-" + stamp + "." + ext;
+    try {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let bin = "";
+      const CH = 32768;
+      for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode(...bytes.subarray(i, i + CH));
+      const path = await invoke<string>("save_recording", { name, data: btoa(bin) });
+      toast("ok", "Recording saved: " + path, 7000);
+      pushLog("recording saved: " + path, "ok");
+    } catch (err) {
+      toast("error", "Recording save failed: " + String(err));
+      pushLog("recording save failed: " + String(err), "err");
+    }
+  };
+  const startRecording = () => {
+    if (!state.stream.lastFrameAt) {
+      toast("warn", "Wait for the stream to attach, then record");
+      return;
+    }
+    if (!("MediaRecorder" in window)) {
+      toast("warn", "Recording is not supported by this webview");
+      return;
+    }
+    let stream: MediaStream;
+    try {
+      stream = canvas.captureStream(30);
+    } catch (err) {
+      toast("error", "Canvas capture failed: " + String(err));
+      return;
+    }
+    const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"].find((m) => {
+      try { return MediaRecorder.isTypeSupported(m); } catch { return false; }
+    });
+    try {
+      recorder = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: 4_000_000 });
+    } catch (err) {
+      toast("error", "Recorder start failed: " + String(err));
+      return;
+    }
+    recChunks = [];
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) recChunks.push(e.data); };
+    recorder.onstop = () => { void finishRecording(); };
+    recorder.start(500);
+    recStarted = Date.now();
+    setRecElapsed(0);
+    recTimer = window.setInterval(() => setRecElapsed(Math.floor((Date.now() - recStarted) / 1000)), 500);
+    setState("recording", true);
+    pushLog("recording started", "ok");
+    toast("info", "Recording session — click Record again to stop");
+  };
+  const toggleRecording = () => {
+    if (recorder) recorder.stop();
+    else startRecording();
+  };
+
   const fit = () => {
     if (!canvas || !stageEl) return;
     const iw = canvas.width;
@@ -41,7 +138,14 @@ export function Viewer() {
     ctx = canvas.getContext("2d", { alpha: false });
     const ro = new ResizeObserver(() => fit());
     ro.observe(stageEl);
-    onCleanup(() => ro.disconnect());
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("simdrive-record-toggle", toggleRecording);
+    onCleanup(() => {
+      ro.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("simdrive-record-toggle", toggleRecording);
+      if (recorder) recorder.stop();
+    });
   });
 
   const drawOverlay = () => {
@@ -70,6 +174,7 @@ export function Viewer() {
     if (!ctx || !lastImage) return;
     ctx.drawImage(lastImage, 0, 0);
     drawOverlay();
+    teeFrame();
   };
 
   const pump = (seq: number) => {
@@ -86,6 +191,7 @@ export function Viewer() {
       ctx?.drawImage(img, 0, 0);
       fit();
       drawOverlay();
+      teeFrame();
       loading = false;
       frameCount++;
       const now = performance.now();
@@ -107,6 +213,7 @@ export function Viewer() {
   const onH264Frame = (w: number, h: number) => {
     fit();
     drawOverlay();
+    teeFrame();
     frameCount++;
     const now = performance.now();
     if (now - statAt >= 1000) {
@@ -202,7 +309,7 @@ export function Viewer() {
   // Reconnect automatically after a dropped stream, at most three times.
   createEffect(on(() => state.stream.error, (err) => {
     window.clearTimeout(retryTimer);
-    if (!err || !state.current || retries() >= 3) return;
+    if (!err || hiddenPaused || !state.current || retries() >= 3) return;
     retryTimer = window.setTimeout(() => {
       setRetries((n) => n + 1);
       void retryStream();
@@ -221,6 +328,13 @@ export function Viewer() {
     <div class="stage" ref={stageEl}>
       <Show when={state.gate === "human"}>
         <div class="stage-banner">You are driving — agent paused</div>
+      </Show>
+      <Show when={state.recording}>
+        <div class="rec-chip">
+          <span class="rec-dot" />
+          <span>REC {fmtClock(recElapsed())}</span>
+          <button class="btn sm danger" onClick={toggleRecording}>Stop</button>
+        </div>
       </Show>
       <div class="screen">
         <canvas
