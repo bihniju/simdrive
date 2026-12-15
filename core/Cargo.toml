@@ -1,6 +1,6 @@
 [package]
 name = "simdrive-core"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2021"
 description = "Core library for simdrive: simbox backend, serve streaming, takeover arbiter, config"
 license = "MIT"

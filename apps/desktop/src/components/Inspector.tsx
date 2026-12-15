@@ -320,12 +320,12 @@ export function Inspector() {
         </For>
       </div>
       <div class="tab-body">
-        <Show when={tab() === "controls"}><Controls /></Show>
-        <Show when={tab() === "apps"}><Apps /></Show>
-        <Show when={tab() === "ax"}><AxPanel /></Show>
-        <Show when={tab() === "watch"}><WatchPanel /></Show>
-        <Show when={tab() === "system"}><SystemPanel /></Show>
-        <Show when={tab() === "console"}><ConsolePanel /></Show>
+        <Show when={tab() === "controls"}><div class="tab-panel"><Controls /></div></Show>
+        <Show when={tab() === "apps"}><div class="tab-panel"><Apps /></div></Show>
+        <Show when={tab() === "ax"}><div class="tab-panel"><AxPanel /></div></Show>
+        <Show when={tab() === "watch"}><div class="tab-panel"><WatchPanel /></div></Show>
+        <Show when={tab() === "system"}><div class="tab-panel"><SystemPanel /></div></Show>
+        <Show when={tab() === "console"}><div class="tab-panel"><ConsolePanel /></div></Show>
       </div>
     </aside>
   );
