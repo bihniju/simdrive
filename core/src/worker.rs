@@ -7,8 +7,8 @@ use crate::simbox::{
     SimboxBackend, Snapshot,
 };
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub enum CliAction {

@@ -4,8 +4,7 @@
   "version": "0.2.0",
   "identifier": "app.simdrive.desktop",
   "build": {
-    "frontendDist": "../src",
-    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist",
     "beforeDevCommand": "",
     "beforeBuildCommand": ""
   },

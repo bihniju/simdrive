@@ -1,38 +1,78 @@
 # simdrive
 
-A lightweight Rust viewer and co-driver for [simbox](https://github.com/anshpay/simbox) iOS simulators. When an agent boots a simulated device, simdrive attaches to it as a native desktop window: you see the live screen, use the same controls the agent uses, or take over driving yourself — without a browser, webview, or Node runtime in between.
+A lightweight Rust co-driver for [simbox](https://github.com/anshpay/simbox) iOS simulators. When an agent boots a simulated device, simdrive attaches to it as a native desktop window: you watch the live screen, use the same controls the agent uses, or take over driving yourself.
+
+Rust does the streaming, device control and gate. The UI is a SolidJS app rendered in the platform webview, so it can look and feel like a modern desktop tool without shipping a browser.
 
 ![simdrive viewer](assets/screenshots/viewer.png)
 
 ![simdrive home screen](assets/screenshots/home.png)
 
+## Why
+
+Agents can boot and drive simulators, but you cannot see what they are doing, and you cannot grab the wheel when they get stuck. simdrive is the missing window: live frames, the full simbox control surface, and a takeover gate that agents respect.
+
+- **Low overhead** — ~109 MB RSS with a live 896x1948 stream, 0% idle CPU on a static screen. No Electron, no Node at runtime, no browser tab.
+- **Honest gate** — any human input flips the arbiter to `human`; `simdrive check` exits 10 so agents pause. Release hands it back.
+- **One device at a time** — the home screen lists every simulator; entering one attaches the stream and the inspector to it.
+
 ## Features
 
-- **Home screen** — every simbox device at a glance (state, model, OS, uptime), host health, quick-enter any device by name or preset, create devices from the preset/model/GPU pickers, boot/stop/delete with confirmation.
-- **Live viewer** — JPEG stream over the x86sim serve WebSocket (see docs/PROTOCOL.md), latest-frame-wins, identical frames deduped so static screens cost ~0 CPU and no repaints. PNG screenshot polling fallback if the stream goes silent.
-- **Full control surface** — canvas touch/text/HID/wheel, AX snapshot with clickable targets, search, overlay frames and right-click long-press; CLI typing variants; coordinate swipes; pointer/trackpad; install apps (path or drag-and-drop); launch/restart; open URL; hardware buttons; FaceID/TouchID; rotate/orientation; fidelity; Duo fold; watch crown, gestures and pairing; GPU assignment; benchmark/AOT/runtime browsers; plus a generic simbox console for anything else.
-- **Human takeover gate** — any human input in the GUI flips the arbiter to human mode and pauses agents; "simdrive check" exits 10 until you press Release. This is the contract that lets a human and an agent share one device safely.
-- **Desktop integration** — "simdrive --install-desktop" puts an icon on your Desktop and in the app menu; embedded window icon everywhere.
-- **Configurable** — ~/.config/simdrive/config.toml: stream width/fps, theme, screenshot directory, remote serve override, attach-last-device-on-start.
+**Home**
+- Every simbox device with state, model, OS, and a live status dot.
+- Enter a running device, or boot a stopped one and enter it when it is ready.
+- Create simulators from preset, model and GPU pickers; delete with confirmation.
+- Host card: `simbox native serve status`, memory, start/stop serve, control link.
+
+**Viewer**
+- JPEG stream over the x86sim serve WebSocket (`docs/PROTOCOL.md`), latest-frame-wins, identical frames dropped so a static screen costs no repaints.
+- Canvas input: touch down/move/up, text, HID keys, wheel — normalized coordinates, so it works at any window size.
+- AX snapshot rendered as an overlay on the canvas; every element in the inspector is clickable.
+- Live FPS and resolution in the top bar; it says `idle` when frames stop rather than lying with a stale number.
+- Session log drawer with token-redacted lines from the stream and the simbox worker.
+
+**Inspector**
+- **Controls** — home/lock/rotate, screenshots, AX snapshot, directional and coordinate swipes, long press, tap by AX ref, text with clear/submit, Face ID pass/fail, orientation, fidelity, trackpad mode, Duo fold posture and angle, watch crown.
+- **Apps** — launch, relaunch, install a `.app`, open a URL.
+- **AX** — snapshot, filter by label/role/app, overlay toggle, tap any element.
+- **System** — boot/enter/stop/delete, serve controls, GPU selection, benchmark, AOT/runtime status, Xcode path, and a raw `simbox` console.
+- **Console** — output from serve, host info and diagnostics, newest first.
+
+**Desktop**
+- `simdrive --install-desktop` (or the button in the app) adds a Desktop icon and app-menu entry.
+- Settings: stream width/FPS, dark/light/system theme, screenshot directory, remote serve host and token, attach-last-device-on-start.
+- Shortcuts: `Ctrl+1` home, `Ctrl+2` re-enter current device, `F5` AX snapshot, `Esc` closes dialogs.
 
 ## Install
 
 ### Release binary (Linux x86_64)
 
-Download simdrive-<version>-linux-x86_64.tar.gz from GitHub Releases, unpack, and either run the binary directly or use the bundled installer:
+Download `simdrive-<version>-linux-x86_64.tar.gz` from GitHub Releases, unpack, then either run the binary or use the installer:
 
     tar xzf simdrive-<version>-linux-x86_64.tar.gz
     cd simdrive-<version>-linux-x86_64
-    packaging/install.sh ./simdrive
+    packaging/install.sh
 
-That installs the binary to ~/.local/bin, the icon to your icon theme, and Desktop/app-menu entries. Or run "simdrive --install-desktop" yourself any time.
+That installs `simdrive-desktop` and the `simdrive` CLI to `~/.local/bin`, the icon to your icon theme, and Desktop/app-menu entries.
 
 You also need simbox on your PATH: https://github.com/anshpay/simbox (see NOTICE — simbox is licensed separately and is not bundled here).
 
 ### From source
 
-    cargo build --release
-    ./target/release/simdrive
+Requirements: Rust stable, Bun (or Node 20+), and the WebKitGTK/GTK development packages (`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libsoup-3.0-dev`, `libjavascriptcoregtk-4.1-dev`).
+
+    bun install --cwd apps/desktop
+    bun run --cwd apps/desktop build
+    cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+    ./apps/desktop/src-tauri/target/release/simdrive-desktop
+
+The frontend is embedded into the binary at compile time, so rebuild the frontend before `cargo build` when you change it.
+
+### CLI
+
+The `simdrive` binary in the repository root is the headless CLI (gate, screenshot, actions) that agents use:
+
+    cargo build --release        # target/release/simdrive
 
 ## Quickstart
 
@@ -41,10 +81,10 @@ You also need simbox on your PATH: https://github.com/anshpay/simbox (see NOTICE
     simbox native create iphone18pro
     simbox native boot iphone18pro
 
-    # then open simdrive and enter the device from the home screen
-    simdrive
+    # open the desktop app and enter the device
+    simdrive-desktop
 
-Or skip the CLI entirely: simdrive's home screen can create and boot devices for you.
+Or skip the CLI entirely: the home screen creates and boots devices for you.
 
 ## For agents: the takeover gate
 
@@ -55,41 +95,60 @@ Before driving a device, run:
 - exit 0 — agent mode, proceed.
 - exit 10 — a human has taken over in the GUI; pause and retry later.
 
-State lives in ~/.local/share/simdrive/state.json. Any human touch/control in the GUI flips it to human; Release (or "simdrive release") hands control back. The gate is cooperative: it enforces everything simdrive itself sends and publishes state for agents that check.
+State lives in `~/.local/share/simdrive/state.json`. Any human touch or control in the GUI flips it to human; Release (or `simdrive release`) hands control back. The gate is cooperative: it publishes state for agents that check, and simdrive's own worker respects it.
 
 ## Footprint
 
-Measured on a Kali laptop (XFCE, Intel HD 620) against a running iPhone 18 Pro sim:
+Measured on a Kali laptop (XFCE, Intel HD 620, 7 GB RAM) against a running iPhone 18 Pro simulator at 896x1948:
 
-- Binary: 8.3 MB stripped
-- RSS: ~70 MB on the real display (peak ~103 MB at startup)
-- Idle CPU: 0 ticks over 5 s on a static screen (repaint-on-change only)
+| Process | RSS |
+|---|---|
+| `simdrive-desktop` (Rust) | 41–44 MB |
+| WebKit web process (Solid UI) | 53–56 MB |
+| WebKit network process | 10–12 MB |
+| **Total** | **~109 MB** |
 
-That excludes the simulator itself: simbox/x86sim uses roughly 1.4-2.8 GiB depending on preset. The point of Rust here is that the viewer adds as little as possible on top.
+- Binary: 7.5 MB stripped.
+- Idle CPU: 0 ticks over 5 s on a static screen.
+- The earlier egui build used ~70 MB; the webview buys the UI quality for ~40 MB.
+
+That excludes the simulator itself: simbox/x86sim uses roughly 1.4–2.8 GiB depending on preset.
 
 ## Architecture
 
-    simdrive (Rust, egui)
-    |-- stream.rs    serve WebSocket IO thread: JPEG decode, frame dedupe,
-    |                 latest-frame slot, touch/text/key/wheel commands
-    |-- worker.rs    sequential simbox CLI thread, token-redacted output
-    |-- simbox.rs    DeviceBackend trait + simbox CLI implementation
-    |-- arbiter.rs   agent/human takeover state (gate file)
-    |-- config.rs    TOML config
-    `-- app.rs       home screen, viewer canvas, control panel, console
+    apps/desktop            SolidJS UI (Vite, no framework runtime beyond Solid)
+    |-- src/lib/api.ts      typed Tauri invoke/listen, retry helper
+    |-- src/lib/actions.ts  device lifecycle, stream attach, gate, config
+    |-- src/lib/store.ts    one reactive store: view, devices, frames, log
+    |-- src/components      Rail, TopBar, Home, Viewer, Inspector, Dialogs
+    `-- src/styles.css      design tokens + layout
 
-Threads and channels only — no async runtime. The UI repaints on frames
-and events, never on a timer (except the home device list while visible).
+    apps/desktop/src-tauri  Rust shell
+    |-- main.rs             commands, stream proxy, custom stream:// protocol,
+    |                       worker wiring, desktop entry installer
+    `-- tauri.conf.json     window, embedded frontend, CSP
+
+    core/                   shared, UI-agnostic
+    |-- stream.rs           serve WebSocket client: JPEG frames, touch/text/
+    |                       key/wheel, latest-frame slot, keyframe requests
+    |-- worker.rs           sequential simbox CLI worker, token-redacted output
+    |-- simbox.rs           DeviceBackend trait + simbox CLI implementation
+    |-- arbiter.rs          agent/human takeover state (gate file)
+    `-- config.rs           TOML config
+
+Two processes share one window: the Rust side owns the WebSocket and keeps only the newest JPEG; the frontend loads frames from `stream://localhost/latest.jpg` (a Tauri protocol, so WebKit never sees a mixed-content `ws://` URL) and draws them to a canvas. Tokens stay in Rust and never reach the frontend.
 
 ## Development
 
+    cd apps/desktop && bun run dev      # Vite dev server with HMR
+    cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+
     cargo test
-    cargo clippy -- -D warnings
+    cargo clippy --all-targets -- -D warnings
     cargo fmt --check
 
 See CONTRIBUTING.md. Security notes in SECURITY.md (especially token handling).
 
 ## License
 
-MIT — see LICENSE. simdrive is an independent client; simbox and Apple
-runtimes are separate software under their own terms (see NOTICE).
+MIT — see LICENSE. simdrive is an independent client; simbox and Apple runtimes are separate software under their own terms (see NOTICE).

@@ -9,7 +9,8 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  cli:
+    name: CLI (gate, screenshot, actions)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,12 +22,66 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Build release binary
         run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli
+          path: target/release/simdrive
+
+  desktop:
+    name: Desktop app (Tauri + Solid)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev \
+            build-essential pkg-config file
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Build frontend
+        working-directory: apps/desktop
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Build desktop binary
+        env:
+          # Local builds use thin LTO for fast relinks; releases get the small one.
+          CARGO_PROFILE_RELEASE_LTO: fat
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+        run: cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop
+          path: apps/desktop/src-tauri/target/release/simdrive-desktop
+
+  release:
+    name: Package and publish
+    needs: [cli, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli
+          path: artifacts/cli
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop
+          path: artifacts/desktop
       - name: Package
         run: |
           VERSION=$(printf %s "$GITHUB_REF_NAME" | sed 's/^v//')
           PKG=simdrive-$VERSION-linux-x86_64
           mkdir -p dist/$PKG
-          cp target/release/simdrive dist/$PKG/
+          cp artifacts/cli/simdrive dist/$PKG/
+          cp artifacts/desktop/simdrive-desktop dist/$PKG/
           cp -r packaging assets dist/$PKG/
           cp README.md LICENSE NOTICE dist/$PKG/
           tar -czf dist/$PKG.tar.gz -C dist $PKG

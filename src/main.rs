@@ -11,7 +11,6 @@
 
 mod app;
 
-
 use simdrive_core::arbiter::{self, Mode};
 use simdrive_core::{config, simbox};
 use std::path::PathBuf;

@@ -1,13 +1,37 @@
-//! simdrive desktop shell (Tauri). Rust backend = simdrive-core.
-//! The frontend streams JPEG frames directly from the x86sim serve
-//! WebSocket (same protocol as src/docs/PROTOCOL.md); this process only
-//! supplies device info, the serve endpoint + token, and the takeover gate.
+//! simdrive desktop backend (Tauri shell).
+//!
+//! Rust owns all simbox/stream work via simdrive-core:
+//! - worker thread runs CliActions; events go to the frontend as "simdrive://cli".
+//! - stream thread decodes serve frames; the latest raw JPEG is served at
+//!   stream://localhost/latest.jpg and "simdrive://frame" carries {seq,w,h}.
+//!   The frontend <canvas> loads that URL, so WebKit mixed-content rules for
+//!   ws:// never apply.
+//! - pointer/text/key input goes through stream_* commands into LiveCmd.
+//! - serve tokens never leave except via serve_info IPC and are never logged.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::Serialize;
 use simdrive_core::arbiter::{self, Mode};
+use simdrive_core::config::Config;
 use simdrive_core::simbox::{DeviceBackend, DeviceInfo, SimboxBackend};
+use simdrive_core::stream::{FrameSlot, LiveCmd, StreamEvent, StreamParams};
+use simdrive_core::worker::{CliAction, CliEvent};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use tauri::Emitter;
+
+const ICON_PNG: &[u8] = include_bytes!("../../../../assets/icons/simdrive.png");
+const ICON_SVG: &str = include_str!("../../../../assets/icons/simdrive.svg");
+
+struct WorkerTx(mpsc::Sender<CliAction>);
+struct LatestJpeg(Arc<Mutex<Vec<u8>>>);
+struct StreamHandle {
+    cmd_tx: mpsc::Sender<LiveCmd>,
+    stop: Arc<AtomicBool>,
+}
+struct StreamState(Mutex<Option<StreamHandle>>);
 
 #[derive(Serialize)]
 struct ServeInfo {
@@ -16,28 +40,189 @@ struct ServeInfo {
     device_id: String,
 }
 
+// ---------- helpers ----------
+
+fn get_str(v: &serde_json::Value, key: &str) -> Option<String> {
+    v.get(key).and_then(|x| x.as_str()).map(|s| s.to_string())
+}
+fn get_bool(v: &serde_json::Value, key: &str) -> bool {
+    v.get(key).and_then(|x| x.as_bool()).unwrap_or(false)
+}
+fn get_i64(v: &serde_json::Value, key: &str) -> Option<i64> {
+    v.get(key).and_then(|x| x.as_i64())
+}
+fn get_u64(v: &serde_json::Value, key: &str) -> Option<u64> {
+    v.get(key).and_then(|x| x.as_u64())
+}
+fn get_f32(v: &serde_json::Value, key: &str) -> Option<f32> {
+    v.get(key).and_then(|x| x.as_f64()).map(|x| x as f32)
+}
+
+fn action_from(kind: &str, p: &serde_json::Value) -> Result<CliAction, String> {
+    let dev = || get_str(p, "device").ok_or_else(|| "missing device".to_string());
+    Ok(match kind {
+        "devices" => CliAction::Devices,
+        "presets" => CliAction::Presets,
+        "models" => CliAction::Models(get_str(p, "platform").unwrap_or_default()),
+        "gpus" => CliAction::Gpus,
+        "hostInfo" => CliAction::HostInfo,
+        "boot" => CliAction::Boot(dev()?),
+        "createAndBoot" => CliAction::CreateAndBoot(dev()?),
+        "createFull" => CliAction::CreateFull(
+            dev()?,
+            get_str(p, "preset"),
+            get_str(p, "model"),
+            get_str(p, "gpu"),
+        ),
+        "quickEnter" => CliAction::QuickEnter(dev()?),
+        "stop" => CliAction::Stop(dev()?),
+        "delete" => CliAction::Delete(dev()?, get_bool(p, "stopFirst")),
+        "serveStart" => CliAction::ServeStart(get_str(p, "device")),
+        "serveStop" => CliAction::ServeStop,
+        "serveLink" => CliAction::ServeLink(get_bool(p, "control")),
+        "snapshot" => CliAction::Snapshot(dev()?),
+        "screenshotSave" => CliAction::ScreenshotSave(dev()?, get_str(p, "dir")),
+        "screenshotFrame" => CliAction::ScreenshotFrame(dev()?),
+        "tapTarget" => CliAction::TapTarget(dev()?, get_str(p, "target").unwrap_or_default()),
+        "tapLong" => CliAction::TapLong(
+            dev()?,
+            get_str(p, "target").unwrap_or_default(),
+            get_u64(p, "ms").unwrap_or(600),
+        ),
+        "typeFull" => CliAction::TypeFull(
+            dev()?,
+            get_str(p, "text").unwrap_or_default(),
+            get_str(p, "into").filter(|s| !s.is_empty()),
+            get_bool(p, "clear"),
+            get_bool(p, "submit"),
+            get_bool(p, "keys"),
+        ),
+        "swipeDir" => CliAction::SwipeDir(dev()?, get_str(p, "dir").unwrap_or_default()),
+        "swipeCoords" => CliAction::SwipeCoords(
+            dev()?,
+            get_i64(p, "x1").unwrap_or(0) as i32,
+            get_i64(p, "y1").unwrap_or(0) as i32,
+            get_i64(p, "x2").unwrap_or(0) as i32,
+            get_i64(p, "y2").unwrap_or(0) as i32,
+            get_u64(p, "ms").map(|x| x as u32),
+        ),
+        "pointer" => CliAction::Pointer(
+            dev()?,
+            get_str(p, "action").unwrap_or_default(),
+            get_f32(p, "nx"),
+            get_f32(p, "ny"),
+            get_i64(p, "dx").map(|x| x as i32),
+            get_i64(p, "dy").map(|x| x as i32),
+        ),
+        "trackpad" => CliAction::Trackpad(dev()?, get_bool(p, "on")),
+        "button" => CliAction::Button(dev()?, get_str(p, "button").unwrap_or_default()),
+        "launch" => CliAction::Launch(dev()?, get_str(p, "bundleId").unwrap_or_default()),
+        "launchTerminate" => {
+            CliAction::LaunchTerminate(dev()?, get_str(p, "bundleId").unwrap_or_default())
+        }
+        "install" => CliAction::Install(dev()?, get_str(p, "path").unwrap_or_default()),
+        "openUrl" => CliAction::OpenUrl(dev()?, get_str(p, "url").unwrap_or_default()),
+        "biometric" => CliAction::Biometric(dev()?, get_str(p, "action").unwrap_or_default()),
+        "rotate" => CliAction::Rotate(dev()?, get_str(p, "dir").unwrap_or_default()),
+        "orientation" => CliAction::Orientation(dev()?, get_str(p, "target")),
+        "fidelity" => CliAction::Fidelity(dev()?, get_str(p, "level")),
+        "foldPosture" => CliAction::FoldPosture(dev()?, get_str(p, "posture").unwrap_or_default()),
+        "foldAngle" => CliAction::FoldAngle(dev()?, get_i64(p, "angle").unwrap_or(0) as i32),
+        "crown" => CliAction::Crown(dev()?, get_i64(p, "delta").unwrap_or(0) as i32),
+        "gesture" => CliAction::Gesture(dev()?, get_str(p, "kind").unwrap_or_default()),
+        "pair" => CliAction::Pair(
+            get_str(p, "watch").unwrap_or_default(),
+            get_str(p, "phone").unwrap_or_default(),
+        ),
+        "unpair" => CliAction::Unpair(get_str(p, "id").unwrap_or_default()),
+        "pairs" => CliAction::Pairs,
+        "benchmark" => CliAction::Benchmark(dev()?),
+        "aotStatus" => CliAction::AotStatus,
+        "runtimeList" => CliAction::RuntimeList,
+        "statusText" => CliAction::StatusText,
+        "devStatusText" => CliAction::DevStatusText,
+        "duoStatusText" => CliAction::DuoStatusText,
+        "setupXcode" => CliAction::SetupXcode(get_str(p, "path").unwrap_or_default()),
+        "gpuSet" => CliAction::GpuSet(
+            dev()?,
+            get_str(p, "selector").unwrap_or_else(|| "auto".into()),
+        ),
+        "console" => CliAction::Console(
+            p.get("args")
+                .and_then(|a| a.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        ),
+        other => return Err(format!("unknown action kind: {other}")),
+    })
+}
+
+fn cli_event_json(ev: &CliEvent) -> serde_json::Value {
+    match ev {
+        CliEvent::Devices(v) => serde_json::json!({"kind": "devices", "devices": v}),
+        CliEvent::Presets(v) => serde_json::json!({"kind": "presets", "presets": v}),
+        CliEvent::Models(v) => serde_json::json!({"kind": "models", "models": v}),
+        CliEvent::Gpus(v) => serde_json::json!({"kind": "gpus", "gpus": v}),
+        CliEvent::Snapshot(name, snap) => {
+            serde_json::json!({"kind": "snapshot", "device": name, "snapshot": snap})
+        }
+        CliEvent::FramePng(_) => serde_json::json!({"kind": "framePng"}),
+        CliEvent::ConsoleOutput(title, text) => {
+            serde_json::json!({"kind": "console", "title": title, "text": text})
+        }
+        CliEvent::Log(msg) => serde_json::json!({"kind": "log", "msg": msg}),
+        CliEvent::Done => serde_json::json!({"kind": "done"}),
+    }
+}
+
+// ---------- commands ----------
+
 #[tauri::command]
-fn list_devices() -> Result<Vec<DeviceInfo>, String> {
-    SimboxBackend.list_devices()
+async fn list_devices() -> Result<Vec<DeviceInfo>, String> {
+    tauri::async_runtime::spawn_blocking(|| SimboxBackend.list_devices())
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn serve_info(device: Option<String>) -> Result<ServeInfo, String> {
-    let backend = SimboxBackend;
-    let (host, token) = backend
-        .serve_status()
-        .ok_or_else(|| "serve not running; start it from simdrive or simbox".to_string())?;
-    let devices = backend.list_devices()?;
-    let chosen = match &device {
-        Some(name) => devices.iter().find(|d| &d.name == name),
-        None => devices.first(),
-    }
-    .ok_or_else(|| "no devices".to_string())?;
-    Ok(ServeInfo {
-        host,
-        token,
-        device_id: chosen.id.clone(),
+async fn serve_info(device: Option<String>) -> Result<ServeInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<ServeInfo, String> {
+        let backend = SimboxBackend;
+        let (host, token) = backend
+            .serve_status()
+            .ok_or_else(|| "serve not running; start it from simdrive".to_string())?;
+        let devices = backend.list_devices()?;
+        let chosen = match &device {
+            Some(name) => devices.iter().find(|d| &d.name == name),
+            None => devices.first(),
+        }
+        .ok_or_else(|| "no devices".to_string())?;
+        Ok(ServeInfo {
+            host,
+            token,
+            device_id: chosen.id.clone(),
+        })
     })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn run_action(
+    state: tauri::State<'_, WorkerTx>,
+    kind: String,
+    payload: Option<serde_json::Value>,
+) -> Result<(), String> {
+    let p = payload.unwrap_or(serde_json::Value::Null);
+    let action = action_from(&kind, &p)?;
+    state
+        .0
+        .send(action)
+        .map_err(|e| format!("worker gone: {e}"))
 }
 
 #[tauri::command]
@@ -58,21 +243,273 @@ fn gate_release(device: Option<String>) -> String {
 }
 
 #[tauri::command]
-fn simbox_console(args: Vec<String>) -> Result<String, String> {
-    let out = SimboxBackend.console(&args)?;
-    Ok(simdrive_core::simbox::redact_tokens(&out))
+fn config_get() -> Config {
+    simdrive_core::config::load()
+}
+
+#[tauri::command]
+fn config_set(config: Config) -> Result<(), String> {
+    simdrive_core::config::save(&config)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn stream_connect(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, StreamState>,
+    latest: tauri::State<'_, LatestJpeg>,
+    device: Option<String>,
+    width: Option<u32>,
+    fps: Option<u32>,
+    host: Option<String>,
+    token: Option<String>,
+) -> Result<(), String> {
+    if let Some(old) = state.0.lock().unwrap().take() {
+        old.stop.store(true, Ordering::SeqCst);
+        let _ = old.cmd_tx.send(LiveCmd::Shutdown);
+    }
+    let (cmd_tx, cmd_rx) = mpsc::channel::<LiveCmd>();
+    let (ev_tx, ev_rx) = mpsc::channel::<StreamEvent>();
+    let frame_slot = FrameSlot::new();
+    let params = StreamParams {
+        width: width.unwrap_or(900),
+        fps: fps.unwrap_or(20),
+        host,
+        token,
+    };
+    let _ = simdrive_core::stream::spawn(
+        cmd_rx,
+        frame_slot.clone(),
+        ev_tx,
+        device,
+        params,
+        Arc::new(|| {}),
+    );
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop2 = stop.clone();
+    let seq = Arc::new(AtomicU64::new(0));
+    let latest_inner = latest.0.clone();
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        while !stop2.load(Ordering::SeqCst) {
+            if let Some(f) = frame_slot.take() {
+                let s = seq.fetch_add(1, Ordering::SeqCst) + 1;
+                if let Ok(mut slot) = latest_inner.lock() {
+                    *slot = f.jpeg.clone();
+                }
+                let _ = app2.emit(
+                    "simdrive://frame",
+                    serde_json::json!({"seq": s, "w": f.w, "h": f.h}),
+                );
+            }
+            while let Ok(ev) = ev_rx.try_recv() {
+                let payload = match &ev {
+                    StreamEvent::Log(m) => serde_json::json!({"type": "log", "msg": m}),
+                    StreamEvent::Hello(v) => serde_json::json!({"type": "hello", "value": v}),
+                    StreamEvent::State(v) => serde_json::json!({"type": "state", "value": v}),
+                    StreamEvent::Connected => serde_json::json!({"type": "connected"}),
+                    StreamEvent::Disconnected(m) => {
+                        serde_json::json!({"type": "disconnected", "msg": m})
+                    }
+                };
+                let _ = app2.emit("simdrive://stream", payload);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    });
+    *state.0.lock().unwrap() = Some(StreamHandle { cmd_tx, stop });
+    Ok(())
+}
+
+#[tauri::command]
+fn stream_disconnect(state: tauri::State<'_, StreamState>) {
+    if let Some(old) = state.0.lock().unwrap().take() {
+        old.stop.store(true, Ordering::SeqCst);
+        let _ = old.cmd_tx.send(LiveCmd::Shutdown);
+    }
+}
+
+fn send_cmd(state: &StreamState, cmd: LiveCmd) -> Result<(), String> {
+    let guard = state.0.lock().unwrap();
+    match &*guard {
+        Some(h) => h.cmd_tx.send(cmd).map_err(|e| format!("stream gone: {e}")),
+        None => Err("no active stream".to_string()),
+    }
+}
+
+#[tauri::command]
+fn stream_touch(
+    state: tauri::State<'_, StreamState>,
+    phase: String,
+    x: f64,
+    y: f64,
+) -> Result<(), String> {
+    let cmd = match phase.as_str() {
+        "down" => LiveCmd::TouchDown(x as f32, y as f32),
+        "move" => LiveCmd::TouchMove(x as f32, y as f32),
+        _ => LiveCmd::TouchUp(x as f32, y as f32),
+    };
+    send_cmd(&state, cmd)
+}
+
+#[tauri::command]
+fn stream_text(state: tauri::State<'_, StreamState>, text: String) -> Result<(), String> {
+    send_cmd(&state, LiveCmd::Text(text))
+}
+
+#[tauri::command]
+fn stream_key(state: tauri::State<'_, StreamState>, code: u32, down: bool) -> Result<(), String> {
+    send_cmd(&state, LiveCmd::Key(code, down))
+}
+
+#[tauri::command]
+fn stream_wheel(
+    state: tauri::State<'_, StreamState>,
+    dx: f64,
+    dy: f64,
+    x: f64,
+    y: f64,
+) -> Result<(), String> {
+    send_cmd(
+        &state,
+        LiveCmd::Wheel(dx as f32, dy as f32, x as f32, y as f32),
+    )
+}
+
+#[tauri::command]
+fn stream_keyframe(state: tauri::State<'_, StreamState>) -> Result<(), String> {
+    send_cmd(&state, LiveCmd::KeyFrame)
+}
+
+#[tauri::command]
+fn open_path(path: String) -> Result<(), String> {
+    std::process::Command::new("xdg-open")
+        .arg(&path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("xdg-open: {e}"))
+}
+
+fn data_home() -> PathBuf {
+    if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
+        if !xdg.is_empty() {
+            return PathBuf::from(xdg);
+        }
+    }
+    simdrive_core::simbox::home_dir().join(".local/share")
+}
+
+fn desktop_entry(exec: &str) -> String {
+    let q = '"';
+    let exec_field = if exec.contains(' ') {
+        format!("{q}{exec}{q}")
+    } else {
+        exec.to_string()
+    };
+    format!("[Desktop Entry]\nType=Application\nName=simdrive\nGenericName=iOS Simulator Viewer\nComment=Viewer and co-driver for simbox iOS simulators\nExec={exec_field}\nIcon=simdrive\nTerminal=false\nCategories=Development;Utility;\nKeywords=ios;simulator;simbox;viewer;\nStartupWMClass=simdrive\nStartupNotify=true\n")
+}
+
+#[tauri::command]
+fn install_desktop() -> Result<Vec<String>, String> {
+    let exe = std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .to_string_lossy()
+        .to_string();
+    let entry = desktop_entry(&exe);
+    let data = data_home();
+    let apps = data.join("applications/simdrive.desktop");
+    let icon512 = data.join("icons/hicolor/512x512/apps/simdrive.png");
+    let icon_svg = data.join("icons/hicolor/scalable/apps/simdrive.svg");
+    let desktop = simdrive_core::simbox::home_dir().join("Desktop/simdrive.desktop");
+    for p in [&apps, &icon512, &icon_svg, &desktop] {
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+    }
+    std::fs::write(&apps, &entry).map_err(|e| e.to_string())?;
+    std::fs::write(&icon512, ICON_PNG).map_err(|e| e.to_string())?;
+    std::fs::write(&icon_svg, ICON_SVG).map_err(|e| e.to_string())?;
+    std::fs::write(&desktop, &entry).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&desktop, std::fs::Permissions::from_mode(0o755));
+    }
+    Ok(vec![
+        apps.to_string_lossy().into_owned(),
+        icon512.to_string_lossy().into_owned(),
+        icon_svg.to_string_lossy().into_owned(),
+        desktop.to_string_lossy().into_owned(),
+    ])
 }
 
 fn main() {
+    let (act_tx, act_rx) = mpsc::channel::<CliAction>();
+    let act_rx = Arc::new(Mutex::new(Some(act_rx)));
+    let latest = LatestJpeg(Arc::new(Mutex::new(Vec::new())));
+    let latest_for_proto = latest.0.clone();
     tauri::Builder::default()
+        .manage(WorkerTx(act_tx))
+        .manage(latest)
+        .manage(StreamState(Mutex::new(None)))
+        .register_uri_scheme_protocol("stream", move |_ctx, _request| {
+            let data = latest_for_proto
+                .lock()
+                .map(|g| g.clone())
+                .unwrap_or_default();
+            if data.is_empty() {
+                return tauri::http::Response::builder()
+                    .status(404)
+                    .header("content-type", "text/plain")
+                    .header("access-control-allow-origin", "*")
+                    .body(Vec::<u8>::new())
+                    .unwrap();
+            }
+            tauri::http::Response::builder()
+                .status(200)
+                .header("content-type", "image/jpeg")
+                .header("cache-control", "no-store")
+                .header("access-control-allow-origin", "*")
+                .body(data)
+                .unwrap()
+        })
         .invoke_handler(tauri::generate_handler![
             list_devices,
             serve_info,
+            run_action,
             gate_mode,
             gate_takeover,
             gate_release,
-            simbox_console
+            config_get,
+            config_set,
+            stream_connect,
+            stream_disconnect,
+            stream_touch,
+            stream_text,
+            stream_key,
+            stream_wheel,
+            stream_keyframe,
+            open_path,
+            install_desktop
         ])
+        .setup(move |app| {
+            let rx = act_rx
+                .lock()
+                .unwrap()
+                .take()
+                .expect("worker receiver available once");
+            let (ev_tx, ev_rx) = mpsc::channel::<CliEvent>();
+            let _ = simdrive_core::worker::spawn(rx, ev_tx, Arc::new(|| {}));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                while let Ok(ev) = ev_rx.recv() {
+                    let _ = handle.emit("simdrive://cli", cli_event_json(&ev));
+                }
+            });
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running simdrive desktop");
 }

@@ -105,3 +105,39 @@ screens with a nameable role; one-off screen fragments stay colocated.
   serve stop) confirms; every long action (boot, install, create) shows
   progress in the log drawer and can be followed there.
 - Tokens never render: serve URLs in the UI are shown redacted.
+
+## Status (v0.2.0)
+
+Shipped as specified, with one deliberate change: the gate was overridden.
+The spike first measured ~396 MB, but that was a Vite dev-server artifact;
+with the frontend embedded, the same window measures ~109 MB total
+(41-44 MB Rust + 53-56 MB WebKit web + 10-12 MB network). That is under
+the 200 MB gate, so Tauri 2 + Solid is the shipped UI and the egui shell
+is retired.
+
+Implemented from this spec:
+
+- Rail with device list, state dots, New simulator, serve footer.
+- Home grid with Enter / Boot & enter, Stop, confirmed Delete, and a
+  host card (serve status, memory, start/stop, control link).
+- Viewer: canvas touch/move/up, wheel, HID keys, text, AX overlay drawn
+  on the canvas, amber takeover banner, `idle` FPS when frames stop.
+- Inspector tabs: Controls, Apps, AX (filter + tap by ref), System
+  (lifecycle, serve, GPU, diagnostics, Xcode, raw console), Console.
+- Bottom log drawer, collapsed by default in the viewer.
+- Toasts, confirm dialog, settings dialog, `Ctrl+1` / `Ctrl+2` / `F5` /
+  `Esc`, dark/light/system themes from tokens.
+
+Deviations, and why:
+
+- **No device thumbnails on Home.** Polling a screenshot per device costs
+  more CPU than the feature is worth on a 7 GB laptop, and a stale
+  thumbnail is worse than none. The state dot and model line carry the
+  information; the viewer is one click away.
+- **No device search field.** The rail lists every device and scrolls;
+  search becomes worthwhile past ~20 devices.
+- **Drag-and-drop `.app` install is not wired in the Tauri shell yet.**
+  The path field and the `install` action work; file-drop needs the Tauri
+  drag-drop event plus path validation, tracked as a follow-up.
+- **Watch pairing and gestures** exist in the backend (`pair`, `unpair`,
+  `pairs`, `gesture`) but have no inspector UI yet.

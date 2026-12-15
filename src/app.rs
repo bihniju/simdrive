@@ -1,11 +1,11 @@
 //! egui application: device canvas, co-drive takeover, agent-controls panel.
 
+use egui::{Align2, Color32, Context, FontId, Pos2, Rect, Vec2};
 use simdrive_core::arbiter::{self, Mode};
 use simdrive_core::config::Config;
 use simdrive_core::simbox::{AxElement, DeviceInfo, GpuInfo, ModelInfo, PresetInfo};
 use simdrive_core::stream::{FrameSlot, LiveCmd, StreamEvent, StreamParams};
 use simdrive_core::worker::{CliAction, CliEvent};
-use egui::{Align2, Color32, Context, FontId, Pos2, Rect, Vec2};
 use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -176,11 +176,17 @@ impl SimApp {
                 host: config.serve_host.clone(),
                 token: config.serve_token.clone(),
             },
-            { let c = ctx.clone(); std::sync::Arc::new(move || c.request_repaint()) },
+            {
+                let c = ctx.clone();
+                std::sync::Arc::new(move || c.request_repaint())
+            },
         );
         let (cli_tx, cli_rx) = std::sync::mpsc::channel::<CliAction>();
         let (cev_tx, cev_rx) = std::sync::mpsc::channel::<CliEvent>();
-        let _ = simdrive_core::worker::spawn(cli_rx, cev_tx, { let c = ctx.clone(); std::sync::Arc::new(move || c.request_repaint()) });
+        let _ = simdrive_core::worker::spawn(cli_rx, cev_tx, {
+            let c = ctx.clone();
+            std::sync::Arc::new(move || c.request_repaint())
+        });
 
         let state = arbiter::load();
         let set_width = config.stream_width;

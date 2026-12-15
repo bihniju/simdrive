@@ -25,6 +25,7 @@ pub struct Frame {
     pub w: u32,
     pub h: u32,
     pub rgba: Vec<u8>,
+    pub jpeg: Vec<u8>,
     pub seq: u64,
 }
 
@@ -373,6 +374,7 @@ pub fn spawn(
                                             w,
                                             h,
                                             rgba: rgba.into_raw(),
+                                            jpeg: payload.to_vec(),
                                             seq,
                                         };
                                         if frame_slot.store(frame) {
@@ -463,6 +465,7 @@ mod tests {
             w: 1,
             h: 1,
             rgba: vec![0, 0, 0, 255],
+            jpeg: vec![1, 2],
             seq,
         };
         assert!(slot.store(mk(1)));
