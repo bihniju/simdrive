@@ -51,6 +51,9 @@ Agents can boot and drive simulators, but you cannot see what they are doing, an
 - The same takeover gate applies: mutating calls return `HUMAN_DRIVING` while a human is driving.
 - See [docs/MCP.md](docs/MCP.md) for the tool list and client configuration.
 
+**Works with your app**
+- Expo / React Native dev loop on Linux: EAS dev-client simulator builds, Metro networking from the sim, .app/.ipa installs — see [docs/EXPO.md](docs/EXPO.md).
+
 **Desktop**
 - `simdrive --install-desktop` (or the button in the app) adds a Desktop icon and app-menu entry.
 - Settings: stream width/FPS, dark/light/system theme, screenshot directory, remote serve host and token, attach-last-device-on-start.
@@ -72,6 +75,8 @@ An AppImage build (system libraries bundled) is attached to each GitHub release 
 
 You also need simbox on your PATH: https://github.com/anshpay/simbox (see NOTICE — simbox is licensed separately and is not bundled here).
 
+New to all of this? Follow [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) end to end, and run `packaging/doctor.sh` to check your machine (RAM, disk, simbox, display) before building.
+
 ### From source
 
 Requirements: Rust stable, Bun (or Node 20+), and the WebKitGTK/GTK development packages (`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libsoup-3.0-dev`, `libjavascriptcoregtk-4.1-dev`).
@@ -91,9 +96,10 @@ The `simdrive` binary in the repository root is the headless CLI (gate, screensh
 
 ## Quickstart
 
-    # one-time: check host readiness and create/boot a device (simbox)
-    simbox native doctor
-    simbox native create iphone18pro
+    # one-time: verify your machine, create and boot a device (simbox)
+    packaging/doctor.sh
+    simbox native presets
+    simbox native create iphone18pro --preset <alias from presets>
     simbox native boot iphone18pro
 
     # open the desktop app and enter the device
@@ -111,6 +117,10 @@ Before driving a device, run:
 - exit 10 — a human has taken over in the GUI; pause and retry later.
 
 State lives in `~/.local/share/simdrive/state.json`. Any human touch or control in the GUI flips it to human; Release (or `simdrive release`) hands control back. The gate is cooperative: it publishes state for agents that check, and simdrive's own worker respects it.
+
+## Why not just use the browser?
+
+x86sim serve ships a web UI, and it works for a quick peek. simdrive is the daily-driver window: ~265 MB PSS measured (a browser tab carrying a video stream pays for a whole browser around it), a stream that pauses cleanly when hidden instead of fighting background throttling, tokens that never enter a page URL or log, an enforceable human-takeover gate agents must obey, and native workflows (drag-and-drop .app installs, cached thumbnails, session recording). Honest trade-offs and every optimization are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Footprint
 
@@ -174,6 +184,16 @@ Two processes share one window: the Rust side owns the WebSocket and keeps only 
     simdrive mcp
 
 See CONTRIBUTING.md. Security notes in SECURITY.md (especially token handling).
+
+## Documentation
+
+- [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) — zero to a live simulator window, sized for an 8 GB laptop.
+- [docs/EXPO.md](docs/EXPO.md) — Expo/React Native: EAS builds, Metro, installs, IPAs.
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — why native beats browser control, measured footprint, tuning knobs.
+- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — every failure we actually hit, and the fix.
+- [docs/MCP.md](docs/MCP.md) — the `simdrive mcp` server and agent cursor.
+- [docs/PROTOCOL.md](docs/PROTOCOL.md) — the x86sim serve wire protocol simdrive speaks.
+- [docs/UI.md](docs/UI.md) — UI design system and status.
 
 ## License
 

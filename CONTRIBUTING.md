@@ -5,27 +5,38 @@ bug reports, fixes, new simbox control coverage, packaging, docs, and tests.
 
 ## Development setup
 
-You need Rust (stable, recent) and the usual egui/winit Linux build
-dependencies (X11 and Wayland development libraries plus Mesa/OpenGL).
-You also need simbox on your PATH to run the app against a real device:
+You need Rust (stable, recent), Bun (or Node 20+), and the
+WebKitGTK/GTK development packages (libwebkit2gtk-4.1-dev, libgtk-3-dev,
+libsoup-3.0-dev, libjavascriptcoregtk-4.1-dev). You also need simbox on
+your PATH to run the app against a real device:
 https://github.com/anshpay/simbox
 
-    cargo build
-    cargo run
+    bun install --cwd apps/desktop
+    bun run --cwd apps/desktop build
+    cargo build --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+    cargo build --release
     cargo test
+
+The frontend is embedded at compile time, so rebuild it (bun run build)
+before every desktop cargo build. Run packaging/doctor.sh to sanity
+check a machine before debugging environment issues.
 
 ## Before opening a pull request
 
-    cargo fmt --check
-    cargo clippy --all-targets -- -D warnings
-    cargo test
+    cargo fmt --check                                                     # root + core
+    cargo clippy --all-targets -- -D warnings                            # root + core
+    cargo test                                                           # core unit tests
+    cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
+    bunx tsc --noEmit --prefix apps/desktop 2>/dev/null || (cd apps/desktop && bunx tsc --noEmit)
 
 All three must pass; CI runs the same checks. Please:
 
-- Keep the low-footprint spirit: no webview, no async runtime, minimal
-  dependencies. If you add a dependency, justify it in the PR description.
+- Keep the low-footprint spirit: the webview is a deliberate, measured
+  trade-off (see docs/PERFORMANCE.md), but stay dependency-light and
+  justify any new dependency in the PR description. Memory regressions
+  need before/after PSS numbers.
 - Add unit tests for parsers and argv builders (recorded simbox JSON
-  fixtures are ideal; see src/simbox.rs tests).
+  fixtures are ideal; see core/src/simbox.rs tests).
 - Never log serve tokens and never commit screenshots or logs that contain
   them. Output must pass through redact_tokens.
 - Describe how you tested GUI changes (device used, steps) in the PR.
