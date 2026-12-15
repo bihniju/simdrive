@@ -42,7 +42,56 @@ export async function boot() {
   }
 }
 
-export async function enterDevice(name: string) {
+let h264Support: boolean | null = null;
+
+/** Probe WebCodecs once; the answer is cached for the session. */
+export async function canUseH264(): Promise<boolean> {
+  if (h264Support !== null) return h264Support;
+  h264Support = false;
+  const vd = (window as unknown as { VideoDecoder?: { isConfigSupported?: (c: unknown) => Promise<{ supported?: boolean }> } }).VideoDecoder;
+  pushLog("h264 probe: decoder=" + !!vd?.isConfigSupported + " secure=" + window.isSecureContext);
+  if (!vd?.isConfigSupported) return h264Support;
+  try {
+    const res = await vd.isConfigSupported({
+      codec: "avc1.42E01E",
+      codedWidth: 896,
+      codedHeight: 1948,
+      optimizeForLatency: true,
+    });
+    h264Support = !!res?.supported;
+  } catch {
+    h264Support = false;
+  }
+  pushLog("h264 probe: " + (h264Support ? "supported" : "unsupported"), h264Support ? "ok" : "log");
+  return h264Support;
+}
+
+export async function fallbackToJpeg(reason: string) {
+  if (state.codec === "jpeg") return;
+  h264Support = false;
+  pushLog("h264 disabled: " + reason, "err");
+  toast("warn", "H.264 unavailable — continuing with JPEG");
+  if (state.current) await enterDevice(state.current, { codec: "jpeg" });
+}
+
+export async function installBundle(device: string, path: string) {
+  if (!path.toLowerCase().endsWith(".app")) {
+    toast("error", "Only .app bundles can be installed");
+    return;
+  }
+  const name = path.split("/").pop() || path;
+  pushLog("install " + path + " on " + device);
+  toast("info", "Installing " + name + " on " + device + "…", 8000);
+  try {
+    await runAction("install", { device, path });
+  } catch (err) {
+    toast("error", "Install: " + String(err));
+  }
+}
+
+export async function enterDevice(name: string, opts: { codec?: "jpeg" | "h264" } = {}) {
+  const useH264 = opts.codec !== "jpeg" && (await canUseH264());
+  setState("codec", useH264 ? "h264" : "jpeg");
   if (state.view === "viewer" && state.current && state.current !== name) {
     await invoke("stream_disconnect").catch(() => {});
   }
@@ -70,6 +119,7 @@ export async function enterDevice(name: string) {
       fps: state.config.stream_fps,
       host: info.host,
       token: info.token,
+      codec: useH264 ? "h264" : "jpeg",
     });
     pushLog("stream attached via " + info.host, "ok");
   } catch (err) {

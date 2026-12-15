@@ -1,5 +1,5 @@
 import { createStore } from "solid-js/store";
-import type { Config, Device, Snapshot } from "./api";
+import type { Config, Device, PairInfo, Snapshot } from "./api";
 import type { FrameLike } from "./types";
 
 export type Gate = "agent" | "human";
@@ -15,6 +15,9 @@ type State = {
   devices: Device[];
   current: string | null;
   gate: Gate;
+  codec: "jpeg" | "h264";
+  query: string;
+  pairs: PairInfo[];
   config: Config;
   frame: Frame | null;
   stream: { connected: boolean; error: string | null; fps: number; w: number; h: number; lastFrameAt: number };
@@ -54,6 +57,9 @@ export const [state, setState] = createStore<State>({
   devices: [],
   current: null,
   gate: "agent",
+  codec: "jpeg",
+  query: "",
+  pairs: [],
   config: defaultConfig,
   frame: null,
   stream: { connected: false, error: null, fps: 0, w: 0, h: 0, lastFrameAt: 0 },

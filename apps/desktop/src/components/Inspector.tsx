@@ -1,9 +1,9 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
 import { act } from "../lib/actions";
 import { setState, state } from "../lib/store";
 import { Icon } from "./Icon";
 
-type Tab = "controls" | "apps" | "ax" | "system" | "console";
+type Tab = "controls" | "apps" | "ax" | "watch" | "system" | "console";
 
 function Section(props: { title: string; children: JSX.Element }) {
   return <div><div class="section-title">{props.title}</div>{props.children}</div>;
@@ -157,9 +157,6 @@ function SystemPanel() {
   const [gpu, setGpu] = createSignal("");
   const [xcode, setXcode] = createSignal("");
   const [cmd, setCmd] = createSignal("");
-  const [pairWatch, setPairWatch] = createSignal("");
-  const [pairPhone, setPairPhone] = createSignal("");
-  const [pairId, setPairId] = createSignal("");
   return (
     <>
       <Section title="Device lifecycle">
@@ -188,18 +185,6 @@ function SystemPanel() {
         </div>
         <button class="btn sm" style={{ "margin-top": "6px" }} onClick={() => void act("gpus", {}, false)}>Reload GPU list</button>
       </Section>
-      <Section title="Watch pairing">
-        <div class="grid2">
-          <input class="input" placeholder="watch name" value={pairWatch()} onInput={(e) => setPairWatch(e.currentTarget.value)} />
-          <input class="input" placeholder="phone name" value={pairPhone()} onInput={(e) => setPairPhone(e.currentTarget.value)} />
-        </div>
-        <div class="row" style={{ "margin-top": "6px" }}>
-          <button class="btn" onClick={() => pairWatch() && pairPhone() && void act("pair", { watch: pairWatch(), phone: pairPhone() }, false)}>Pair</button>
-          <input class="input" placeholder="pair id" value={pairId()} onInput={(e) => setPairId(e.currentTarget.value)} />
-          <button class="btn danger" onClick={() => pairId() && void act("unpair", { id: pairId() }, false)}>Unpair</button>
-        </div>
-        <button class="btn sm" style={{ "margin-top": "6px" }} onClick={() => void act("pairs", {}, false)}>List pairs</button>
-      </Section>
       <Section title="Diagnostics">
         <div class="grid2">
           <button class="btn sm" onClick={() => void act("benchmark")}>Benchmark</button>
@@ -226,6 +211,88 @@ function SystemPanel() {
   );
 }
 
+function WatchPanel() {
+  const [watch, setWatch] = createSignal("");
+  const [phone, setPhone] = createSignal("");
+  const watches = createMemo(() =>
+    state.devices.filter((d) => /watch/i.test(d.model) || /watchos/i.test(d.os)),
+  );
+  const phones = createMemo(() =>
+    state.devices.filter(
+      (d) =>
+        !/watch/i.test(d.model) &&
+        !/watchos/i.test(d.os) &&
+        (/iphone|ipad/i.test(d.model) || /ios/i.test(d.os)),
+    ),
+  );
+  onMount(() => void act("pairs", {}, false));
+
+  return (
+    <>
+      <Section title="Pair a watch">
+        <div class="field">
+          <span class="field-label">Apple Watch simulator</span>
+          <select class="select" value={watch()} onChange={(e) => setWatch(e.currentTarget.value)}>
+            <option value="">{watches().length ? "Choose a watch…" : "No Watch simulator found"}</option>
+            <For each={watches()}>{(d) => <option value={d.name}>{d.name + " · " + (d.model || "")}</option>}</For>
+          </select>
+        </div>
+        <div class="field">
+          <span class="field-label">iPhone simulator</span>
+          <select class="select" value={phone()} onChange={(e) => setPhone(e.currentTarget.value)}>
+            <option value="">{phones().length ? "Choose an iPhone…" : "No iPhone simulator found"}</option>
+            <For each={phones()}>{(d) => <option value={d.name}>{d.name + " · " + (d.model || "")}</option>}</For>
+          </select>
+        </div>
+        <button
+          class="btn primary"
+          disabled={!watch() || !phone()}
+          onClick={() => void act("pair", { watch: watch(), phone: phone() }, false)}
+        >
+          <Icon name="watch" size={14} />Pair
+        </button>
+        <Show when={watches().length === 0}>
+          <div class="hint">
+            A Watch-phone pair needs an Apple Watch simulator.
+            <button class="link" onClick={() => setState("newDeviceOpen", true)}>New simulator</button>
+          </div>
+        </Show>
+      </Section>
+      <Section title={"Pairs (" + state.pairs.length + ")"}>
+        <div class="row">
+          <button class="btn sm" onClick={() => void act("pairs", {}, false)}><Icon name="refresh" size={12} />Refresh</button>
+        </div>
+        <For
+          each={state.pairs}
+          fallback={<div class="hint">No watch-phone pairs yet. Pair one above; the list refreshes automatically.</div>}
+        >
+          {(p) => (
+            <div class="pair-row">
+              <div class="pair-head">
+                <span class="pair-name">{p.watch_name || p.watch_udid}</span>
+                <span class="pair-arrow">↔</span>
+                <span class="pair-name">{p.phone_name || p.phone_udid}</span>
+                <div class="spacer" />
+                <Show when={p.active}><span class="badge ok">active</span></Show>
+                <span class={"badge" + (p.together ? " ok" : "")}>together {p.together ? "on" : "off"}</span>
+              </div>
+              <div class="pair-sub mono" title={p.pair_id}>{p.pair_id}</div>
+              <div class="row">
+                <button class="btn sm" disabled={p.active} onClick={() => void act("pairsActivate", { id: p.pair_id }, false)}>Activate</button>
+                <button class="btn sm" onClick={() => void act("pairsTogether", { id: p.pair_id, on: !p.together }, false)}>
+                  Together {p.together ? "off" : "on"}
+                </button>
+                <div class="spacer" />
+                <button class="btn sm danger" onClick={() => void act("unpair", { id: p.pair_id }, false)}>Unpair</button>
+              </div>
+            </div>
+          )}
+        </For>
+      </Section>
+    </>
+  );
+}
+
 function ConsolePanel() {
   return (
     <Show when={state.console.length > 0} fallback={<div class="hint">Console output from serve, host info and diagnostics appears here.</div>}>
@@ -243,7 +310,7 @@ function ConsolePanel() {
 
 export function Inspector() {
   const [tab, setTab] = createSignal<Tab>("controls");
-  const tabs: Array<[Tab, string]> = [["controls", "Controls"], ["apps", "Apps"], ["ax", "AX"], ["system", "System"], ["console", "Console"]];
+  const tabs: Array<[Tab, string]> = [["controls", "Controls"], ["apps", "Apps"], ["ax", "AX"], ["watch", "Watch"], ["system", "System"], ["console", "Console"]];
   return (
     <aside class="inspector">
       <div class="tabs">
@@ -255,6 +322,7 @@ export function Inspector() {
         <Show when={tab() === "controls"}><Controls /></Show>
         <Show when={tab() === "apps"}><Apps /></Show>
         <Show when={tab() === "ax"}><AxPanel /></Show>
+        <Show when={tab() === "watch"}><WatchPanel /></Show>
         <Show when={tab() === "system"}><SystemPanel /></Show>
         <Show when={tab() === "console"}><ConsolePanel /></Show>
       </div>

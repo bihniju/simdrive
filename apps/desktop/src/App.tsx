@@ -1,11 +1,13 @@
-import { createEffect, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { Device, FrameLike, SnapshotLike } from "./lib/types";
-import { act, applyTheme, boot, enterDevice, leaveViewer, refreshDevices } from "./lib/actions";
+import type { PairInfo } from "./lib/api";
+import { act, applyTheme, boot, enterDevice, installBundle, leaveViewer, refreshDevices } from "./lib/actions";
 import { invoke, listen } from "./lib/api";
 import { pushConsole, pushLog, setState, state, toast } from "./lib/store";
 import { ConfirmDialog, Toasts } from "./components/ui";
 import { NewDeviceDialog, SettingsDialog } from "./components/Dialogs";
 import { Home } from "./components/Home";
+import { Icon } from "./components/Icon";
 import { Inspector } from "./components/Inspector";
 import { LogDrawer } from "./components/LogDrawer";
 import { Rail } from "./components/Rail";
@@ -22,24 +24,77 @@ type CliEvent = {
   title?: string;
   text?: string;
   snapshot?: SnapshotLike;
+  pairs?: PairInfo[];
 };
 type StreamEvent = { type: string; msg?: string; value?: { model?: string; platform?: string } };
+type DragPayload = { paths?: string[]; position?: { x: number; y: number } };
 
 export default function App() {
   const unsubs: Array<() => void> = [];
+  const [drop, setDrop] = createSignal({ active: false, x: 0, y: 0 });
+
+  const toCss = (e: DragPayload) => {
+    const dpr = window.devicePixelRatio || 1;
+    return { x: (e.position?.x || 0) / dpr, y: (e.position?.y || 0) / dpr };
+  };
+
+  const deviceAt = (x: number, y: number) => {
+    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    return el?.closest<HTMLElement>("[data-device]")?.dataset.device || null;
+  };
+
+  const dropTarget = () => {
+    if (state.view === "viewer") return state.current;
+    return deviceAt(drop().x, drop().y);
+  };
+
+  const onDrop = (e: DragPayload) => {
+    const { x, y } = toCss(e);
+    setDrop({ active: false, x, y });
+    const apps = (e.paths || []).filter((p) => p.toLowerCase().endsWith(".app"));
+    if (apps.length === 0) {
+      toast("error", "Drop a .app bundle to install");
+      return;
+    }
+    const target = state.view === "viewer" ? state.current : deviceAt(x, y);
+    if (!target) {
+      toast("warn", "Drop the bundle on a simulator card");
+      return;
+    }
+    void installBundle(target, apps[0]);
+    if (apps.length > 1) {
+      toast("info", "Installing one bundle; " + (apps.length - 1) + " skipped");
+    }
+  };
 
   onMount(() => {
     void (async () => {
       unsubs.push(await listen<FrameLike>("simdrive://frame", (f) => setState("frame", f)));
+      unsubs.push(await listen<DragPayload>("tauri://drag-enter", (e) => {
+        const { x, y } = toCss(e);
+        setDrop({ active: true, x, y });
+      }));
+      unsubs.push(await listen<DragPayload>("tauri://drag-over", (e) => {
+        const { x, y } = toCss(e);
+        setDrop((d) => (d.active ? { active: true, x, y } : d));
+      }));
+      unsubs.push(await listen<DragPayload>("tauri://drag-leave", () => setDrop({ active: false, x: 0, y: 0 })));
+      unsubs.push(await listen<DragPayload>("tauri://drag-drop", (e) => onDrop(e)));
       unsubs.push(await listen<CliEvent>("simdrive://cli", (m) => {
         if (m.kind === "devices") setState("devices", m.devices || []);
         else if (m.kind === "presets") setState("presets", m.presets || []);
         else if (m.kind === "models") setState("models", m.models || []);
         else if (m.kind === "gpus") setState("gpus", m.gpus || []);
+        else if (m.kind === "pairs") setState("pairs", m.pairs || []);
         else if (m.kind === "log") pushLog(m.msg || "");
         else if (m.kind === "console") {
           pushConsole(m.title || "console", m.text || "");
           if (m.title === "host") setState("hostInfo", m.text || "");
+          if (m.title === "install") {
+            const text = m.text || "install finished";
+            const ok = text.startsWith("Installed");
+            toast(ok ? "ok" : "error", text, ok ? 5000 : 9000);
+          }
         } else if (m.kind === "snapshot") {
           setState("snapshot", m.snapshot || null);
           pushLog("AX snapshot: " + (m.snapshot?.elements.length || 0) + " elements", "ok");
@@ -82,6 +137,10 @@ export default function App() {
       if (state.current) void enterDevice(state.current);
       else void refreshDevices();
     }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && state.view === "home") {
+      e.preventDefault();
+      document.getElementById("device-search")?.focus();
+    }
     if (e.key === "F5" && state.view === "viewer") {
       e.preventDefault();
       void act("snapshot");
@@ -110,6 +169,17 @@ export default function App() {
       </div>
       <Show when={state.view === "viewer"}>
         <Inspector />
+      </Show>
+      <Show when={drop().active}>
+        <div class="drop-overlay">
+          <div class="drop-card">
+            <div class="drop-icon"><Icon name="download" size={26} /></div>
+            <div class="drop-title">Drop to install</div>
+            <div class="drop-sub">
+              {dropTarget() ? "Install the .app on " + dropTarget() : "Drop on a simulator card"}
+            </div>
+          </div>
+        </div>
       </Show>
       <SettingsDialog />
       <NewDeviceDialog />

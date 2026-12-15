@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 import { bootAndEnter, enterDevice, refreshDevices } from "../lib/actions";
 import { setState, state } from "../lib/store";
 import { Icon } from "./Icon";
@@ -14,6 +14,13 @@ export function Rail() {
     if (running) void enterDevice(name);
     else void bootAndEnter(name);
   };
+  const visible = createMemo(() => {
+    const q = state.query.trim().toLowerCase();
+    if (!q) return state.devices;
+    return state.devices.filter((d) =>
+      (d.name + " " + (d.model || "") + " " + (d.os || "")).toLowerCase().includes(q),
+    );
+  });
   return (
     <aside class="rail">
       <div class="brand">
@@ -25,7 +32,7 @@ export function Rail() {
         <button class="icon-btn" title="Refresh devices" onClick={() => void refreshDevices()}><Icon name="refresh" size={14} /></button>
       </div>
       <div class="rail-list">
-        <For each={state.devices}>
+        <For each={visible()}>
           {(d) => (
             <button
               class={"rail-item" + (state.current === d.name && state.view === "viewer" ? " active" : "")}
@@ -42,6 +49,9 @@ export function Rail() {
         </For>
         <Show when={state.devices.length === 0}>
           <div class="hint" style={{ padding: "8px 10px" }}>No simulators found.</div>
+        </Show>
+        <Show when={state.devices.length > 0 && visible().length === 0}>
+          <div class="hint" style={{ padding: "8px 10px" }}>No match for “{state.query.trim()}”.</div>
         </Show>
       </div>
       <div class="rail-actions">

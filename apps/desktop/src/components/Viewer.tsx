@@ -1,6 +1,7 @@
 import { createEffect, on, onCleanup, onMount, Show } from "solid-js";
 import { invoke } from "../lib/api";
-import { retryStream, takeover } from "../lib/actions";
+import { fallbackToJpeg, retryStream, takeover } from "../lib/actions";
+import { H264Player } from "../lib/h264";
 import { pushLog, setState, state } from "../lib/store";
 import { Icon } from "./Icon";
 
@@ -20,6 +21,7 @@ export function Viewer() {
   let lastMove = 0;
   let frameCount = 0;
   let statAt = performance.now();
+  let player: H264Player | null = null;
 
   const fit = () => {
     if (!canvas || !stageEl) return;
@@ -100,7 +102,42 @@ export function Viewer() {
     img.src = "stream://localhost/latest.jpg?seq=" + seq;
   };
 
-  createEffect(on(() => state.frame?.seq, (seq) => { if (seq) pump(seq); }));
+  const onH264Frame = (w: number, h: number) => {
+    fit();
+    drawOverlay();
+    frameCount++;
+    const now = performance.now();
+    if (now - statAt >= 1000) {
+      setState("stream", {
+        connected: true,
+        error: null,
+        fps: Math.round((frameCount * 1000) / (now - statAt)),
+        w,
+        h,
+        lastFrameAt: Date.now(),
+      });
+      frameCount = 0;
+      statAt = now;
+    } else {
+      setState("stream", "lastFrameAt", Date.now());
+    }
+  };
+
+  createEffect(on(() => state.codec, (codec) => {
+    player?.stop();
+    player = null;
+    if (codec !== "h264") return;
+    player = new H264Player(canvas, {
+      onFrame: onH264Frame,
+      onFail: (reason) => {
+        player = null;
+        void fallbackToJpeg(reason);
+      },
+    });
+    player.start();
+  }));
+
+  createEffect(on(() => state.frame?.seq, (seq) => { if (seq && state.codec === "jpeg") pump(seq); }));
   createEffect(on(() => [state.snapshot, state.overlay], () => redraw(), { defer: true }));
 
   const norm = (e: PointerEvent | WheelEvent) => {
@@ -160,7 +197,11 @@ export function Viewer() {
     void invoke("stream_key", { code, down: false }).catch(() => {});
   };
 
-  onCleanup(() => { loading = false; });
+  onCleanup(() => {
+    loading = false;
+    player?.stop();
+    player = null;
+  });
 
   return (
     <div class="stage" ref={stageEl}>

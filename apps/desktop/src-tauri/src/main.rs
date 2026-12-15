@@ -15,11 +15,15 @@ use serde::Serialize;
 use simdrive_core::arbiter::{self, Mode};
 use simdrive_core::config::Config;
 use simdrive_core::simbox::{DeviceBackend, DeviceInfo, SimboxBackend};
-use simdrive_core::stream::{FrameSlot, LiveCmd, StreamEvent, StreamParams};
+use simdrive_core::stream::{
+    FrameSlot, H264Frame, LiveCmd, StreamCodec, StreamEvent, StreamParams,
+};
 use simdrive_core::worker::{CliAction, CliEvent};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::Emitter;
 
 const ICON_PNG: &[u8] = include_bytes!("../../../../assets/icons/simdrive.png");
@@ -30,8 +34,18 @@ struct LatestJpeg(Arc<Mutex<Vec<u8>>>);
 struct StreamHandle {
     cmd_tx: mpsc::Sender<LiveCmd>,
     stop: Arc<AtomicBool>,
+    slot: FrameSlot,
 }
 struct StreamState(Mutex<Option<StreamHandle>>);
+
+#[derive(Clone, Default)]
+struct ThumbCache(Arc<Mutex<HashMap<String, ThumbEntry>>>);
+struct ThumbEntry {
+    at: Instant,
+    version: u64,
+    png: Vec<u8>,
+}
+struct ThumbVersion(Arc<AtomicU64>);
 
 #[derive(Serialize)]
 struct ServeInfo {
@@ -136,6 +150,10 @@ fn action_from(kind: &str, p: &serde_json::Value) -> Result<CliAction, String> {
         ),
         "unpair" => CliAction::Unpair(get_str(p, "id").unwrap_or_default()),
         "pairs" => CliAction::Pairs,
+        "pairsActivate" => CliAction::PairsActivate(get_str(p, "id").unwrap_or_default()),
+        "pairsTogether" => {
+            CliAction::PairsTogether(get_str(p, "id").unwrap_or_default(), get_bool(p, "on"))
+        }
         "benchmark" => CliAction::Benchmark(dev()?),
         "aotStatus" => CliAction::AotStatus,
         "runtimeList" => CliAction::RuntimeList,
@@ -174,6 +192,7 @@ fn cli_event_json(ev: &CliEvent) -> serde_json::Value {
         CliEvent::ConsoleOutput(title, text) => {
             serde_json::json!({"kind": "console", "title": title, "text": text})
         }
+        CliEvent::Pairs(v) => serde_json::json!({"kind": "pairs", "pairs": v}),
         CliEvent::Log(msg) => serde_json::json!({"kind": "log", "msg": msg}),
         CliEvent::Done => serde_json::json!({"kind": "done"}),
     }
@@ -265,6 +284,7 @@ fn stream_connect(
     fps: Option<u32>,
     host: Option<String>,
     token: Option<String>,
+    codec: Option<String>,
 ) -> Result<(), String> {
     if let Some(old) = state.0.lock().unwrap().take() {
         old.stop.store(true, Ordering::SeqCst);
@@ -278,6 +298,11 @@ fn stream_connect(
         fps: fps.unwrap_or(20),
         host,
         token,
+        codec: if codec.as_deref() == Some("h264") {
+            StreamCodec::H264
+        } else {
+            StreamCodec::Jpeg
+        },
     };
     let _ = simdrive_core::stream::spawn(
         cmd_rx,
@@ -291,10 +316,11 @@ fn stream_connect(
     let stop2 = stop.clone();
     let seq = Arc::new(AtomicU64::new(0));
     let latest_inner = latest.0.clone();
+    let forward_slot = frame_slot.clone();
     let app2 = app.clone();
     std::thread::spawn(move || {
         while !stop2.load(Ordering::SeqCst) {
-            if let Some(f) = frame_slot.take() {
+            if let Some(f) = forward_slot.take() {
                 let s = seq.fetch_add(1, Ordering::SeqCst) + 1;
                 if let Ok(mut slot) = latest_inner.lock() {
                     *slot = f.jpeg.clone();
@@ -319,8 +345,51 @@ fn stream_connect(
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     });
-    *state.0.lock().unwrap() = Some(StreamHandle { cmd_tx, stop });
+    *state.0.lock().unwrap() = Some(StreamHandle {
+        cmd_tx,
+        stop,
+        slot: frame_slot,
+    });
     Ok(())
+}
+
+/// Encode a batch of H.264 access units for the WebCodecs pump.
+///
+/// Header: u64LE latest-seq, u32LE count.
+/// Record: u64LE seq, u8 flags (bit0 key), u16LE w, u16LE h, u64LE ts-us,
+/// u32LE len, Annex B bytes.
+fn encode_h264_batch(latest: u64, frames: &[(u64, H264Frame)]) -> Vec<u8> {
+    let body: usize = frames
+        .iter()
+        .map(|(_, f)| 25usize.saturating_add(f.data.len()))
+        .sum();
+    let mut out = Vec::with_capacity(12 + body);
+    out.extend_from_slice(&latest.to_le_bytes());
+    out.extend_from_slice(&(frames.len() as u32).to_le_bytes());
+    for (seq, f) in frames {
+        out.extend_from_slice(&seq.to_le_bytes());
+        out.push(u8::from(f.key));
+        out.extend_from_slice(&f.w.to_le_bytes());
+        out.extend_from_slice(&f.h.to_le_bytes());
+        out.extend_from_slice(&f.ts.to_le_bytes());
+        out.extend_from_slice(&(f.data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&f.data);
+    }
+    out
+}
+
+#[tauri::command]
+fn stream_h264_poll(state: tauri::State<'_, StreamState>, since: u64) -> tauri::ipc::Response {
+    let slot = state
+        .0
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|h| h.slot.clone()));
+    let Some(slot) = slot else {
+        return tauri::ipc::Response::new(encode_h264_batch(0, &[]));
+    };
+    let (latest, frames) = slot.h264_since(since, 64, 8 * 1024 * 1024);
+    tauri::ipc::Response::new(encode_h264_batch(latest, &frames))
 }
 
 #[tauri::command]
@@ -381,6 +450,79 @@ fn stream_wheel(
 #[tauri::command]
 fn stream_keyframe(state: tauri::State<'_, StreamState>) -> Result<(), String> {
     send_cmd(&state, LiveCmd::KeyFrame)
+}
+
+fn safe_thumb_key(key: &str) -> String {
+    key.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// Screenshot a running device for the Home grid. Frames are cached for
+/// 12 s per device; the HTTP protocol below serves the cached PNG, so the
+/// frontend never touches the filesystem or the serve token.
+#[tauri::command]
+async fn thumb_get(
+    cache: tauri::State<'_, ThumbCache>,
+    version: tauri::State<'_, ThumbVersion>,
+    device: String,
+    key: String,
+) -> Result<u64, String> {
+    const TTL: Duration = Duration::from_secs(12);
+    if let Ok(g) = cache.0.lock() {
+        if let Some(e) = g.get(&key) {
+            if e.at.elapsed() < TTL {
+                return Ok(e.version);
+            }
+        }
+    }
+    let inner = cache.0.clone();
+    let ver = version.0.clone();
+    let key2 = key.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<u64, String> {
+        let dir = std::env::temp_dir().join("simdrive-thumbs");
+        std::fs::create_dir_all(&dir).map_err(|e| format!("thumb dir: {e}"))?;
+        let file = dir.join(format!(
+            "{}-{}.png",
+            std::process::id(),
+            safe_thumb_key(&key2)
+        ));
+        let res = SimboxBackend.screenshot(&device, &file, Some(5));
+        let bytes = std::fs::read(&file).ok();
+        let _ = std::fs::remove_file(&file);
+        res?;
+        let bytes = bytes.ok_or_else(|| "thumbnail file missing".to_string())?;
+        if bytes.is_empty() {
+            return Err("thumbnail was empty".to_string());
+        }
+        let v = ver.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Ok(mut g) = inner.lock() {
+            g.insert(
+                key2,
+                ThumbEntry {
+                    at: Instant::now(),
+                    version: v,
+                    png: bytes,
+                },
+            );
+        }
+        Ok(v)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn thumb_clear(cache: tauri::State<'_, ThumbCache>) {
+    if let Ok(mut g) = cache.0.lock() {
+        g.clear();
+    }
 }
 
 #[tauri::command]
@@ -450,10 +592,14 @@ fn main() {
     let act_rx = Arc::new(Mutex::new(Some(act_rx)));
     let latest = LatestJpeg(Arc::new(Mutex::new(Vec::new())));
     let latest_for_proto = latest.0.clone();
+    let thumbs = ThumbCache::default();
+    let thumbs_for_proto = thumbs.clone();
     tauri::Builder::default()
         .manage(WorkerTx(act_tx))
         .manage(latest)
         .manage(StreamState(Mutex::new(None)))
+        .manage(thumbs)
+        .manage(ThumbVersion(Arc::new(AtomicU64::new(0))))
         .register_uri_scheme_protocol("stream", move |_ctx, _request| {
             let data = latest_for_proto
                 .lock()
@@ -475,6 +621,36 @@ fn main() {
                 .body(data)
                 .unwrap()
         })
+        .register_uri_scheme_protocol("thumb", move |_ctx, request| {
+            let key = request
+                .uri()
+                .path()
+                .trim_start_matches('/')
+                .trim_end_matches(".png")
+                .to_string();
+            let data = thumbs_for_proto
+                .0
+                .lock()
+                .ok()
+                .and_then(|g| g.get(&key).map(|e| e.png.clone()))
+                .unwrap_or_default();
+            if data.is_empty() {
+                return tauri::http::Response::builder()
+                    .status(404)
+                    .header("content-type", "text/plain")
+                    .header("cache-control", "no-store")
+                    .header("access-control-allow-origin", "*")
+                    .body(Vec::<u8>::new())
+                    .unwrap();
+            }
+            tauri::http::Response::builder()
+                .status(200)
+                .header("content-type", "image/png")
+                .header("cache-control", "no-store")
+                .header("access-control-allow-origin", "*")
+                .body(data)
+                .unwrap()
+        })
         .invoke_handler(tauri::generate_handler![
             list_devices,
             serve_info,
@@ -486,6 +662,9 @@ fn main() {
             config_set,
             stream_connect,
             stream_disconnect,
+            stream_h264_poll,
+            thumb_get,
+            thumb_clear,
             stream_touch,
             stream_text,
             stream_key,

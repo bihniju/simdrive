@@ -25,6 +25,18 @@ export type Snapshot = {
 
 export type ServeInfo = { host: string; token: string; device_id: string };
 
+export type PairInfo = {
+  pair_id: string;
+  watch_name: string;
+  watch_udid: string;
+  phone_name: string;
+  phone_udid: string;
+  active: boolean;
+  together: boolean;
+  watch_state: string;
+  phone_state: string;
+};
+
 export type Config = {
   last_device?: string | null;
   stream_width: number;

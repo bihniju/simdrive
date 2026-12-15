@@ -143,6 +143,8 @@ pub trait DeviceBackend {
     fn pair(&self, watch: &str, phone: &str) -> Result<String, String>;
     fn unpair(&self, pair_id: &str) -> Result<String, String>;
     fn pairs(&self) -> Result<String, String>;
+    fn pairs_activate(&self, pair_id: &str) -> Result<String, String>;
+    fn pairs_together(&self, pair_id: &str, on: bool) -> Result<String, String>;
     fn setup_xcode_xip(&self, path: &str) -> Result<String, String>;
     fn serve_stop(&self) -> Result<String, String>;
     fn serve_link(&self, control: bool) -> Result<String, String>;
@@ -183,6 +185,46 @@ pub struct GpuInfo {
     pub vendor: String,
     #[serde(default)]
     pub gpu_type: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct PairInfo {
+    #[serde(default)]
+    pub pair_id: String,
+    #[serde(default)]
+    pub watch_name: String,
+    #[serde(default)]
+    pub watch_udid: String,
+    #[serde(default)]
+    pub phone_name: String,
+    #[serde(default)]
+    pub phone_udid: String,
+    #[serde(default)]
+    pub active: bool,
+    #[serde(default)]
+    pub together: bool,
+    #[serde(default)]
+    pub watch_state: String,
+    #[serde(default)]
+    pub phone_state: String,
+}
+
+/// Parse `simbox native pairs --json` (a bare array of pair records).
+pub fn parse_pairs(text: &str) -> Result<Vec<PairInfo>, String> {
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| {
+        format!(
+            "bad pairs JSON: {e}: {}",
+            text.chars().take(200).collect::<String>()
+        )
+    })?;
+    let arr = if v.is_array() {
+        v
+    } else if let Some(pairs) = v.get("pairs") {
+        pairs.clone()
+    } else {
+        return Err("pairs JSON is neither an array nor {\"pairs\": [...]}".into());
+    };
+    serde_json::from_value(arr).map_err(|e| format!("bad pairs shape: {e}"))
 }
 
 /// Replace serve tokens (?t=HEX and Bearer HEX) so logs/screenshots are safe to share.
@@ -366,6 +408,27 @@ pub fn argv_screenshot(name: &str, out: &std::path::Path, scale: Option<u32>) ->
     v.push("--json".to_string());
     v
 }
+pub fn pairs_activate_args(pair_id: &str) -> Vec<String> {
+    vec![
+        "native".into(),
+        "pairs".into(),
+        "--activate".into(),
+        pair_id.into(),
+        "--json".into(),
+    ]
+}
+
+pub fn pairs_together_args(pair_id: &str, on: bool) -> Vec<String> {
+    vec![
+        "native".into(),
+        "pairs".into(),
+        "--set-together".into(),
+        pair_id.into(),
+        if on { "on" } else { "off" }.into(),
+        "--json".into(),
+    ]
+}
+
 pub fn argv_serve_start(phone: Option<&str>) -> Vec<String> {
     let mut v = vec![
         "native".to_string(),
@@ -782,6 +845,12 @@ impl DeviceBackend for SimboxBackend {
     fn pairs(&self) -> Result<String, String> {
         run(&["native", "pairs", "--json"], 30)
     }
+    fn pairs_activate(&self, pair_id: &str) -> Result<String, String> {
+        run(&refs(&pairs_activate_args(pair_id)), 60)
+    }
+    fn pairs_together(&self, pair_id: &str, on: bool) -> Result<String, String> {
+        run(&refs(&pairs_together_args(pair_id, on)), 60)
+    }
     fn setup_xcode_xip(&self, path: &str) -> Result<String, String> {
         run(&["native", "setup-xcode", "--xip", path, "--json"], 900)
     }
@@ -868,6 +937,40 @@ view only:
             vec!["native", "delete", "--stop", "d", "--json"]
         );
         assert!(argv_swipe_coords("d", 0, 100, 0, 0, None).contains(&"up".to_string()));
+    }
+
+    #[test]
+    fn parse_pairs_array_and_wrapped() {
+        let bare = r#"[
+            {"pair_id":"ABC-1","watch_name":"watch","watch_udid":"w1",
+             "phone_name":"phone","phone_udid":"p1","active":true,
+             "together":true,"watch_state":"running","phone_state":"running"}
+        ]"#;
+        let pairs = parse_pairs(bare).expect("bare array");
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].pair_id, "ABC-1");
+        assert_eq!(pairs[0].watch_name, "watch");
+        assert!(pairs[0].active);
+
+        let wrapped = r#"{"pairs":[{"pair_id":"P2","together":false}]}"#;
+        let pairs = parse_pairs(wrapped).expect("wrapped");
+        assert_eq!(pairs[0].pair_id, "P2");
+        assert!(!pairs[0].together);
+
+        assert!(parse_pairs(r#"{"other":1}"#).is_err());
+        assert!(parse_pairs("not json").is_err());
+    }
+
+    #[test]
+    fn argv_pairs_mutations() {
+        assert_eq!(
+            pairs_activate_args("P1"),
+            vec!["native", "pairs", "--activate", "P1", "--json"]
+        );
+        assert_eq!(
+            pairs_together_args("P1", false),
+            vec!["native", "pairs", "--set-together", "P1", "off", "--json"]
+        );
     }
 
     #[test]

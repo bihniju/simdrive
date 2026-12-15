@@ -3,8 +3,8 @@
 //! All output text passes through token redaction before reaching the UI.
 
 use crate::simbox::{
-    home_dir, redact_tokens, DeviceBackend, DeviceInfo, GpuInfo, ModelInfo, PresetInfo,
-    SimboxBackend, Snapshot,
+    home_dir, parse_pairs, redact_tokens, DeviceBackend, DeviceInfo, GpuInfo, ModelInfo, PairInfo,
+    PresetInfo, SimboxBackend, Snapshot,
 };
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
@@ -57,6 +57,8 @@ pub enum CliAction {
     Pair(String, String),
     Unpair(String),
     Pairs,
+    PairsActivate(String),
+    PairsTogether(String, bool),
     Benchmark(String),
     AotStatus,
     RuntimeList,
@@ -81,6 +83,7 @@ pub enum CliEvent {
     Snapshot(String, Snapshot),
     FramePng(Vec<u8>),
     ConsoleOutput(String, String),
+    Pairs(Vec<PairInfo>),
     Log(String),
     Done,
 }
@@ -284,11 +287,15 @@ pub fn spawn(
                     &ev,
                     &format!("launch (terminate) {bid}"),
                 ),
-                CliAction::Install(name, path) => report(
-                    &backend.install(&name, &path),
-                    &ev,
-                    &format!("install {path}"),
-                ),
+                CliAction::Install(name, path) => {
+                    let res = backend.install(&name, &path);
+                    report(&res, &ev, &format!("install {path}"));
+                    let text = match res {
+                        Ok(out) => format!("Installed on {name}: {}", short(&out)),
+                        Err(e) => format!("Install failed on {name}: {e}"),
+                    };
+                    let _ = ev.send(CliEvent::ConsoleOutput("install".into(), text));
+                }
                 CliAction::OpenUrl(name, url) => {
                     report(&backend.open_url(&name, &url), &ev, "open-url")
                 }
@@ -326,15 +333,39 @@ pub fn spawn(
                     &ev,
                     &format!("gesture {kind}"),
                 ),
-                CliAction::Pair(watch, phone) => report(&backend.pair(&watch, &phone), &ev, "pair"),
-                CliAction::Unpair(id) => report(&backend.unpair(&id), &ev, "unpair"),
-                CliAction::Pairs => match backend.pairs() {
-                    Ok(out) => {
-                        let _ =
-                            ev.send(CliEvent::ConsoleOutput("pairs".into(), redact_tokens(&out)));
+                CliAction::Pair(watch, phone) => {
+                    let res = backend.pair(&watch, &phone);
+                    report(&res, &ev, "pair");
+                    if res.is_ok() {
+                        emit_pairs(&backend, &ev);
                     }
-                    Err(e) => log(&ev, e),
-                },
+                }
+                CliAction::Unpair(id) => {
+                    let res = backend.unpair(&id);
+                    report(&res, &ev, "unpair");
+                    if res.is_ok() {
+                        emit_pairs(&backend, &ev);
+                    }
+                }
+                CliAction::Pairs => emit_pairs(&backend, &ev),
+                CliAction::PairsActivate(id) => {
+                    let res = backend.pairs_activate(&id);
+                    report(&res, &ev, "pairs activate");
+                    if res.is_ok() {
+                        emit_pairs(&backend, &ev);
+                    }
+                }
+                CliAction::PairsTogether(id, on) => {
+                    let res = backend.pairs_together(&id, on);
+                    report(
+                        &res,
+                        &ev,
+                        &format!("pairs together {}", if on { "on" } else { "off" }),
+                    );
+                    if res.is_ok() {
+                        emit_pairs(&backend, &ev);
+                    }
+                }
                 CliAction::SetupXcode(path) => {
                     report(&backend.setup_xcode_xip(&path), &ev, "setup-xcode")
                 }
@@ -418,5 +449,22 @@ fn report(result: &Result<String, String>, ev: &Sender<CliEvent>, what: &str) {
     match result {
         Ok(out) => log(ev, format!("{what}: {}", short(out))),
         Err(e) => log(ev, format!("{what}: {e}")),
+    }
+}
+
+/// Fetch the pair list and publish both the structured event and the raw
+/// console text (the console keeps the CLI view for debugging).
+fn emit_pairs(backend: &SimboxBackend, ev: &Sender<CliEvent>) {
+    match backend.pairs() {
+        Ok(out) => {
+            match parse_pairs(&out) {
+                Ok(pairs) => {
+                    let _ = ev.send(CliEvent::Pairs(pairs));
+                }
+                Err(e) => log(ev, e),
+            }
+            let _ = ev.send(CliEvent::ConsoleOutput("pairs".into(), redact_tokens(&out)));
+        }
+        Err(e) => log(ev, e),
     }
 }

@@ -4,11 +4,13 @@ export type IconName =
   | "grid" | "phone" | "plus" | "refresh" | "play" | "stop" | "trash"
   | "sliders" | "home" | "lock" | "rotate-cw" | "rotate-ccw" | "camera"
   | "scan" | "x" | "chevron-down" | "chevron-left" | "terminal" | "hand"
-  | "zap" | "external" | "search" | "power" | "cpu";
+  | "zap" | "external" | "search" | "power" | "cpu" | "watch" | "download";
 
 const paths: Record<IconName, string[]> = {
   grid: ["M3 3h7v7H3z", "M14 3h7v7h-7z", "M14 14h7v7h-7z", "M3 14h7v7H3z"],
   phone: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"],
+  watch: ["M7 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z", "M9 2h6v4H9z", "M9 18h6v4H9z", "M19 10h2v4h-2"],
+  download: ["M12 3v11", "M7 9l5 5 5-5", "M5 21h14"],
   plus: ["M12 5v14", "M5 12h14"],
   refresh: ["M21 12a9 9 0 1 1-2.64-6.36", "M21 3v6h-6"],
   play: ["M6 3l14 9-14 9z"],

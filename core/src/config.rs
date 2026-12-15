@@ -97,9 +97,11 @@ mod tests {
 
     #[test]
     fn toml_roundtrip() {
-        let mut c = Config::default();
-        c.last_device = Some("iphone18pro".into());
-        c.stream_width = 540;
+        let c = Config {
+            last_device: Some("iphone18pro".into()),
+            stream_width: 540,
+            ..Config::default()
+        };
         let text = toml::to_string_pretty(&c).unwrap();
         let back: Config = toml::from_str(&text).unwrap();
         assert_eq!(back.last_device.as_deref(), Some("iphone18pro"));

@@ -175,6 +175,7 @@ impl SimApp {
                 fps: config.stream_fps,
                 host: config.serve_host.clone(),
                 token: config.serve_token.clone(),
+                codec: simdrive_core::stream::StreamCodec::Jpeg,
             },
             {
                 let c = ctx.clone();
@@ -697,6 +698,7 @@ impl SimApp {
                     fps: self.config.stream_fps,
                     host: self.config.serve_host.clone(),
                     token: self.config.serve_token.clone(),
+                    codec: simdrive_core::stream::StreamCodec::Jpeg,
                 }));
             }
             ui.separator();
@@ -796,6 +798,7 @@ impl SimApp {
                 CliEvent::Presets(v) => self.presets = v,
                 CliEvent::Models(v) => self.models = v,
                 CliEvent::Gpus(v) => self.gpus = v,
+                CliEvent::Pairs(_) => {}
                 CliEvent::ConsoleOutput(title, text) => {
                     if title == "host" {
                         self.host_info = text;

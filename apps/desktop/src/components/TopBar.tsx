@@ -14,7 +14,8 @@ export function TopBar() {
   const fpsText = () => {
     if (!state.stream.lastFrameAt) return "connecting…";
     const idle = now() - state.stream.lastFrameAt > 1500;
-    return (idle ? "idle" : state.stream.fps + " fps") + " · " + state.stream.w + "×" + state.stream.h;
+    const codec = state.codec === "h264" ? "H.264" : "JPEG";
+    return (idle ? "idle" : state.stream.fps + " fps") + " · " + state.stream.w + "×" + state.stream.h + " · " + codec;
   };
   return (
     <header class="topbar">
