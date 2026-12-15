@@ -208,6 +208,10 @@ fn tool_method(name: &str) -> Option<&'static str> {
         "simdrive_screenshot" => "device.screenshot",
         "simdrive_ax" => "device.ax",
         "simdrive_device_locked" => "device.locked",
+        "simdrive_siri_set" => "device.siri",
+        "simdrive_device_lean" => "device.lean",
+        "simdrive_device_freeze" => "device.freeze",
+        "simdrive_device_thaw" => "device.thaw",
         "simdrive_install" => "device.install",
         "simdrive_launch" => "device.launch",
         "simdrive_ui_elements" => "ui.elements",
@@ -353,6 +357,33 @@ fn tools() -> Value {
         t(
             "simdrive_device_locked",
             "Report whether the device is currently locked (Lock Screen up).",
+            json!({ "device": device_prop() }),
+            &[]
+        ),
+        t(
+            "simdrive_siri_set",
+            "Turn Siri on or off by automating Settings (Siri pane Turn On/Off Siri button, including its confirmation dialog). Takes several seconds.",
+            json!({
+                "device": device_prop(),
+                "enabled": { "type": "boolean", "description": "true turns Siri on, false turns it off." },
+            }),
+            &["enabled"]
+        ),
+        t(
+            "simdrive_device_lean",
+            "Apply the lean profile: Siri off, Background App Refresh off, Location Services off. Best effort per item; returns a per-item summary. Takes up to a minute.",
+            json!({ "device": device_prop() }),
+            &[]
+        ),
+        t(
+            "simdrive_device_freeze",
+            "Freeze the device at 0% CPU (stream pauses). Wake it with simdrive_device_thaw.",
+            json!({ "device": device_prop() }),
+            &[]
+        ),
+        t(
+            "simdrive_device_thaw",
+            "Wake a frozen device (back in under a second).",
             json!({ "device": device_prop() }),
             &[]
         ),

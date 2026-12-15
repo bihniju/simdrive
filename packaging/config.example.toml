@@ -23,3 +23,6 @@ theme = "dark"
 
 # Open the last device in the viewer instead of Home at launch.
 attach_on_start = false
+
+# Disable UI animations/transitions (OS reduced-motion is also honoured).
+# reduce_motion = false

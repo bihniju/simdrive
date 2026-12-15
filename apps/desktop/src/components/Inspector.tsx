@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
 import { act, refreshLock, toggleLock } from "../lib/actions";
-import { setState, state } from "../lib/store";
+import { setState, state, toast } from "../lib/store";
 import { Icon } from "./Icon";
 
 type Tab = "controls" | "apps" | "ax" | "watch" | "system" | "console";
@@ -167,6 +167,16 @@ function SystemPanel() {
           <button class="btn danger" onClick={() => void act("stop")}>Stop</button>
           <button class="btn danger" onClick={() => setState("confirm", { text: "Delete " + state.current + "?", action: () => void act("delete", { stopFirst: true }) })}>Delete</button>
         </div>
+      </Section>
+      <Section title="Services & power">
+        <div class="grid2">
+          <button class="btn" onClick={() => { toast("info", "Disabling Siri — automating Settings, this takes a few seconds…"); void act("setSiri", { enabled: false }); }}>Disable Siri</button>
+          <button class="btn" onClick={() => { toast("info", "Enabling Siri — automating Settings…"); void act("setSiri", { enabled: true }); }}>Enable Siri</button>
+          <button class="btn" onClick={() => setState("confirm", { text: "Apply the lean profile? Turns off Siri, Background App Refresh and Location Services on this device. Changes persist across reboots and are reversible.", action: () => { toast("info", "Applying lean profile — automating Settings, up to a minute…"); void act("leanProfile"); } })}>Apply lean profile</button>
+          <button class="btn" onClick={() => void act("freeze")} title="Freeze at 0% CPU — stream pauses until Thaw">Freeze</button>
+          <button class="btn" onClick={() => void act("thaw")}>Thaw</button>
+        </div>
+        <div class="hint" style={{ "margin-top": "6px" }}>Lean profile is best-effort per item (Settings layouts vary by iOS version); results land in the log. Freeze pauses the stream — Thaw wakes the device in under a second.</div>
       </Section>
       <Section title="Serve">
         <div class="grid2">

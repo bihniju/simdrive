@@ -47,6 +47,7 @@ export type Config = {
   serve_host?: string | null;
   serve_token?: string | null;
   attach_on_start: boolean;
+  reduce_motion: boolean;
 };
 
 export type Preset = { alias: string; model: string; platform: string; resolution: string; dual_display: boolean };

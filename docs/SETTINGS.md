@@ -23,6 +23,7 @@ to defaults. A ready-to-copy annotated version is
 | `serve_host` | string | — | Remote x86sim serve endpoint (`host:port`). Overrides local serve discovery. Leave unset for local simbox. |
 | `serve_token` | string | — | Bearer token for `serve_host` when it requires one. Stored only in this file; never logged. |
 | `attach_on_start` | bool | `false` | Open the last device directly in the viewer at launch instead of Home. |
+| `reduce_motion` | bool | `false` | Disable UI animations/transitions. The OS-level `prefers-reduced-motion` setting is honoured automatically too. |
 
 Notes:
 
@@ -86,6 +87,14 @@ CLI call away. Query form = omit the value where shown.
 | Fold posture/angle (Duo) | posture + 0–180° | Inspector Controls | Only meaningful for `iphone-duo`. |
 | Biometric | match/fail | `simbox native biometric` | Face ID pass/fail simulation. |
 | Crown/gestures (Watch) | — | Inspector Controls/Watch | Digital Crown and watch gestures. |
+
+### Lean profile, Siri and freeze/thaw (System tab → Services & power)
+
+Slimming the device itself, not just the viewer:
+
+- **Disable Siri / Enable Siri** — there is no simbox API for this, so simdrive automates Settings → Siri → Turn Off/Turn On Siri (including its confirmation dialog) over the AX tree. Can be done any time after first boot (before first boot there is no Settings UI to automate); the result persists across reboots in the device's data — deleting and recreating the device resets it. Best effort across iOS versions: if a layout changes, the action reports "button not found" in the log instead of guessing.
+- **Apply lean profile** — Siri off + Background App Refresh off (Settings → General → Background App Refresh) + Location Services off (Settings → Privacy & Security → Location Services). Per-item results are toasted and logged; anything not found is reported as skipped, never silent. Not automated (nothing sensible to automate): widget removal (per-wallpaper editing), iCloud sign-out (fresh sims are not signed in), per-app notification toggles.
+- **Freeze / Thaw** — `simbox turbo freeze` parks the device at 0% CPU (stream pauses, frame holds); `thaw` wakes it in under a second. Prefer freeze over stop when you will come back to the same device soon.
 
 ## 4. simbox serve (the streaming server simdrive talks to)
 

@@ -56,6 +56,7 @@ const defaultConfig: Config = {
   serve_host: null,
   serve_token: null,
   attach_on_start: false,
+  reduce_motion: false,
 };
 
 export const [state, setState] = createStore<State>({

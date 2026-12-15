@@ -82,6 +82,19 @@ pub trait DeviceBackend {
     fn is_locked(&self, name: &str) -> Result<bool, String> {
         Ok(self.snapshot(name)?.locked)
     }
+    /// Turn Siri on/off by automating Settings, Siri pane, Turn On/Off Siri.
+    fn set_siri(&self, name: &str, enabled: bool) -> Result<String, String>;
+    /// Lean profile: Siri off, Background App Refresh off, Location
+    /// Services off. Best effort per item; returns a one-line summary.
+    fn lean_profile(&self, name: &str) -> Result<String, String>;
+    /// Freeze a running device at 0% CPU (simbox turbo).
+    fn freeze_device(&self, name: &str) -> Result<String, String> {
+        run(&["turbo", "freeze", name], 60)
+    }
+    /// Wake a frozen device.
+    fn thaw_device(&self, name: &str) -> Result<String, String> {
+        run(&["turbo", "thaw", name], 60)
+    }
     fn tap_target(&self, name: &str, target: &str) -> Result<String, String>;
     fn type_text(&self, name: &str, text: &str, submit: bool) -> Result<String, String>;
     fn swipe_dir(&self, name: &str, dir: &str) -> Result<String, String>;
@@ -303,6 +316,59 @@ fn run(args: &[&str], timeout_secs: u64) -> Result<String, String> {
             detail.trim().chars().take(600).collect::<String>()
         ))
     }
+}
+
+fn nap(ms: u64) {
+    std::thread::sleep(std::time::Duration::from_millis(ms));
+}
+
+/// Interpret an AX switch value ("0"/"1", bool, number) as on/off.
+fn switch_on(el: &AxElement) -> Option<bool> {
+    match &el.value {
+        Some(serde_json::Value::Bool(b)) => Some(*b),
+        Some(serde_json::Value::Number(n)) => Some(n.as_i64().map(|v| v != 0).unwrap_or(false)),
+        Some(serde_json::Value::String(s)) => match s.trim().to_lowercase().as_str() {
+            "1" | "true" | "on" | "yes" => Some(true),
+            "0" | "false" | "off" | "no" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Find an element by exact label (case-insensitive) and role.
+/// Use this for control taps: the substring fallback of find_label
+/// can match prose headings (e.g. "Done" inside "get things done").
+fn find_exact<'a>(elements: &'a [AxElement], label: &str, role: &str) -> Option<&'a AxElement> {
+    elements.iter().find(|e| {
+        e.role.as_deref() == Some(role)
+            && e.label
+                .as_deref()
+                .map(|l| l.trim().eq_ignore_ascii_case(label))
+                .unwrap_or(false)
+    })
+}
+
+/// Find an element by label: exact (case-insensitive) match first,
+/// then substring.
+fn find_label<'a>(elements: &'a [AxElement], needle: &str) -> Option<&'a AxElement> {
+    let n = needle.to_lowercase();
+    elements
+        .iter()
+        .find(|e| {
+            e.label
+                .as_deref()
+                .map(|l| l.trim().eq_ignore_ascii_case(&n))
+                .unwrap_or(false)
+        })
+        .or_else(|| {
+            elements.iter().find(|e| {
+                e.label
+                    .as_deref()
+                    .map(|l| l.to_lowercase().contains(&n))
+                    .unwrap_or(false)
+            })
+        })
 }
 
 fn run_json<T: for<'de> Deserialize<'de>>(args: &[&str], timeout_secs: u64) -> Result<T, String> {
@@ -633,6 +699,165 @@ fn refs(args: &[String]) -> Vec<&str> {
     args.iter().map(|s| s.as_str()).collect()
 }
 
+impl SimboxBackend {
+    /// Bring Settings to its root pane WITHOUT terminating it (killing
+    /// Preferences mid-operation wedged the device AX reader in testing).
+    /// Foregrounds the app, then walks back via the standard back buttons
+    /// until the root list (heading "Settings") shows.
+    fn open_settings_root(&self, name: &str) -> Result<Snapshot, String> {
+        let _ = self.launch(name, "com.apple.Preferences");
+        let mut last_err = String::new();
+        for _ in 0..14 {
+            nap(1400);
+            let snap = match self.snapshot(name) {
+                Ok(s) => s,
+                Err(e) => {
+                    last_err = e;
+                    continue;
+                }
+            };
+            let front = snap
+                .front
+                .as_ref()
+                .map(|f| f.iter().any(|a| a.contains("Preferences")))
+                .unwrap_or(false);
+            if !front {
+                continue;
+            }
+            let is_root = snap.elements.iter().any(|e| {
+                e.role.as_deref() == Some("heading")
+                    && e.label
+                        .as_deref()
+                        .map(|l| l.trim() == "Settings")
+                        .unwrap_or(false)
+            });
+            if is_root {
+                return Ok(snap);
+            }
+            // Siri onboarding has no back buttons: finish it via
+            // Not Now, or close the intro screen, then keep walking back.
+            let onboarding_tap = if find_label(&snap.elements, "Not Now").is_some() {
+                find_label(&snap.elements, "Not Now").map(|el| el.ref_id.clone())
+            } else if find_label(&snap.elements, "Continue").is_some()
+                && find_label(&snap.elements, "Close").is_some()
+            {
+                find_label(&snap.elements, "Close").map(|el| el.ref_id.clone())
+            } else {
+                None
+            };
+            if let Some(target) = onboarding_tap {
+                let _ = self.tap_target(name, &target);
+                nap(2000);
+                continue;
+            }
+            for back_label in ["Settings", "Privacy & Security", "General"] {
+                let hit = find_label(&snap.elements, back_label)
+                    .filter(|el| el.role.as_deref() == Some("button"));
+                if let Some(el) = hit {
+                    let target = el.ref_id.clone();
+                    let _ = self.tap_target(name, &target);
+                    nap(1600);
+                    break;
+                }
+            }
+        }
+        Err(format!("Settings did not reach its root pane: {last_err}"))
+    }
+
+    fn tap_label(&self, name: &str, snap: &Snapshot, label: &str) -> Result<Snapshot, String> {
+        let el =
+            find_label(&snap.elements, label).ok_or_else(|| format!("row {label:?} not found"))?;
+        let target = el.ref_id.clone();
+        self.tap_target(name, &target)?;
+        nap(1800);
+        self.snapshot(name)
+    }
+
+    /// Tap the row named label, scrolling the list to find it: down the
+    /// list first (usual case), then back up (the list may already be
+    /// scrolled past the row, e.g. a reused Settings window).
+    fn goto_row(&self, name: &str, mut snap: Snapshot, label: &str) -> Result<Snapshot, String> {
+        for (dir, tries) in [("up", 5), ("down", 10)] {
+            for _ in 0..tries {
+                if find_label(&snap.elements, label).is_some() {
+                    return self.tap_label(name, &snap, label);
+                }
+                let in_prefs = snap
+                    .front
+                    .as_ref()
+                    .map(|f| f.iter().any(|a| a.contains("Preferences")))
+                    .unwrap_or(false);
+                if in_prefs {
+                    self.swipe_dir(name, dir)?;
+                }
+                nap(1200);
+                snap = self.snapshot(name)?;
+            }
+        }
+        Err(format!("row {label:?} not found after scrolling"))
+    }
+
+    /// Set the switch named label in the current pane to enabled,
+    /// scrolling to reveal it. Returns a one-line summary.
+    fn set_switch(&self, name: &str, label: &str, enabled: bool) -> Result<String, String> {
+        let mut snap = self.snapshot(name)?;
+        for _ in 0..6 {
+            if let Some(el) = find_label(&snap.elements, label) {
+                match switch_on(el) {
+                    Some(on) if on == enabled => {
+                        return Ok(format!(
+                            "{label} already {}",
+                            if enabled { "on" } else { "off" }
+                        ));
+                    }
+                    Some(_) => {
+                        let target = el.ref_id.clone();
+                        self.tap_target(name, &target)?;
+                        nap(1600);
+                        let after = self.snapshot(name)?;
+                        let state = find_label(&after.elements, label).and_then(switch_on);
+                        return Ok(format!(
+                            "{label} -> {}",
+                            match state {
+                                Some(true) => "on",
+                                Some(false) => "off",
+                                None => "toggled",
+                            }
+                        ));
+                    }
+                    None => {}
+                }
+            }
+            let in_prefs = snap
+                .front
+                .as_ref()
+                .map(|f| f.iter().any(|a| a.contains("Preferences")))
+                .unwrap_or(false);
+            if in_prefs {
+                self.swipe_dir(name, "up")?;
+            }
+            nap(1200);
+            snap = self.snapshot(name)?;
+        }
+        Err(format!("switch {label:?} not found"))
+    }
+
+    /// Navigate Settings root through path rows, then set one switch.
+    fn lean_switch(
+        &self,
+        name: &str,
+        path: &[&str],
+        switch: &str,
+        enabled: bool,
+    ) -> Result<String, String> {
+        let mut snap = self.open_settings_root(name)?;
+        for row in path {
+            snap = self.goto_row(name, snap, row)?;
+        }
+        self.set_switch(name, switch, enabled)
+    }
+}
+
 impl DeviceBackend for SimboxBackend {
     fn list_devices(&self) -> Result<Vec<DeviceInfo>, String> {
         run_json(&["native", "devices", "--json"], 30)
@@ -656,8 +881,121 @@ impl DeviceBackend for SimboxBackend {
         struct Wrap {
             snapshot: Snapshot,
         }
-        let wrap: Wrap = run_json(&["native", "snapshot", name, "--json"], 30)?;
-        Ok(wrap.snapshot)
+        // Transient "busy/no app answers" failures are common right
+        // after a tap; retry a couple of times before giving up.
+        let mut last_err = String::new();
+        for _ in 0..3 {
+            match run_json::<Wrap>(&["native", "snapshot", name, "--json"], 30) {
+                Ok(wrap) => return Ok(wrap.snapshot),
+                Err(e) => {
+                    last_err = e;
+                    nap(1200);
+                }
+            }
+        }
+        Err(last_err)
+    }
+
+    fn set_siri(&self, name: &str, enabled: bool) -> Result<String, String> {
+        let root = self.open_settings_root(name)?;
+        let mut snap = self.goto_row(name, root, "Siri")?;
+        let want = if enabled {
+            "Turn On Siri"
+        } else {
+            "Turn Off Siri"
+        };
+        let opp = if enabled {
+            "Turn Off Siri"
+        } else {
+            "Turn On Siri"
+        };
+        let mut acted = false;
+        // State loop over STRICT (exact label + button role) matches:
+        // the pane button, its confirmation dialog (same label), and
+        // the enable onboarding (Continue -> "Improve Siri & Dictation"
+        // -> Not Now) all drive the same decision. No substring
+        // matching here: "Done" would match the "get things done"
+        // heading. When Siri is on, "Turn Off Siri" sits below the fold,
+        // so scroll when no control is on screen. Snapshots during
+        // transitions can briefly show SpringBoard: never swipe unless
+        // Settings is frontmost. Stale-ref tap errors are ignored; the
+        // next snapshot re-decides from fresh refs.
+        for _ in 0..18 {
+            if find_exact(&snap.elements, opp, "button").is_some() {
+                return Ok(if acted {
+                    format!("Siri turned {}", if enabled { "on" } else { "off" })
+                } else {
+                    format!("Siri already {}", if enabled { "on" } else { "off" })
+                });
+            }
+            let in_prefs = snap
+                .front
+                .as_ref()
+                .map(|f| f.iter().any(|a| a.contains("Preferences")))
+                .unwrap_or(false);
+            if !in_prefs {
+                nap(1500);
+                snap = self.snapshot(name)?;
+                continue;
+            }
+            let mut tapped = false;
+            for label in ["Not Now", "Continue"] {
+                if let Some(el) = find_exact(&snap.elements, label, "button") {
+                    let target = el.ref_id.clone();
+                    let _ = self.tap_target(name, &target);
+                    acted = true;
+                    tapped = true;
+                    nap(2000);
+                    break;
+                }
+            }
+            if !tapped {
+                if let Some(el) = find_exact(&snap.elements, want, "button") {
+                    let target = el.ref_id.clone();
+                    let _ = self.tap_target(name, &target);
+                    acted = true;
+                    tapped = true;
+                    nap(2000);
+                }
+            }
+            if tapped {
+                snap = self.snapshot(name)?;
+                continue;
+            }
+            self.swipe_dir(name, "up")?;
+            nap(1200);
+            snap = self.snapshot(name)?;
+        }
+        Err(format!(
+            "{want:?} flow did not complete (layout may differ on this iOS version); finish in Settings > Siri manually"
+        ))
+    }
+
+    fn lean_profile(&self, name: &str) -> Result<String, String> {
+        let mut lines: Vec<String> = Vec::new();
+        match self.set_siri(name, false) {
+            Ok(s) => lines.push(format!("Siri off ({s})")),
+            Err(e) => lines.push(format!("Siri skipped: {e}")),
+        }
+        match self.lean_switch(name, &["General"], "Background App Refresh", false) {
+            Ok(s) => lines.push(format!("Background App Refresh: {s}")),
+            // Some simulator runtimes simply do not expose this pane;
+            // say so instead of reporting a confusing switch error.
+            Err(e) if e.contains("not found") => {
+                lines.push("Background App Refresh: not available on this iOS build".to_string())
+            }
+            Err(e) => lines.push(format!("Background App Refresh skipped: {e}")),
+        }
+        match self.lean_switch(
+            name,
+            &["Privacy & Security", "Location Services"],
+            "Location Services",
+            false,
+        ) {
+            Ok(s) => lines.push(format!("Location Services: {s}")),
+            Err(e) => lines.push(format!("Location Services skipped: {e}")),
+        }
+        Ok(lines.join("; "))
     }
     fn tap_target(&self, name: &str, target: &str) -> Result<String, String> {
         run(&refs(&argv_tap_target(name, target)), 30)
@@ -995,5 +1333,66 @@ view only:
             argv_swipe("d", "up"),
             vec!["native", "swipe", "d", "up", "--json"]
         );
+    }
+}
+#[cfg(test)]
+mod lean_tests {
+    use super::*;
+
+    fn el(label: &str, role: &str, value: serde_json::Value) -> AxElement {
+        serde_json::from_value(serde_json::json!({
+            "ref": "e1", "label": label, "role": role, "value": value
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn switch_on_parses_ax_values() {
+        assert_eq!(
+            switch_on(&el("X", "switch", serde_json::json!("1"))),
+            Some(true)
+        );
+        assert_eq!(
+            switch_on(&el("X", "switch", serde_json::json!("0"))),
+            Some(false)
+        );
+        assert_eq!(
+            switch_on(&el("X", "switch", serde_json::json!(true))),
+            Some(true)
+        );
+        assert_eq!(
+            switch_on(&el("X", "switch", serde_json::json!(0))),
+            Some(false)
+        );
+        assert_eq!(switch_on(&el("X", "switch", serde_json::json!(null))), None);
+    }
+
+    #[test]
+    fn find_label_prefers_exact_match() {
+        let els = vec![
+            el("Turn Off Siri", "button", serde_json::Value::Null),
+            el("Siri", "button", serde_json::Value::Null),
+        ];
+        let hit = find_label(&els, "Siri").unwrap();
+        assert_eq!(hit.label.as_deref(), Some("Siri"));
+        let hit2 = find_label(&els, "turn off").unwrap();
+        assert_eq!(hit2.label.as_deref(), Some("Turn Off Siri"));
+        assert!(find_label(&els, "Spotlight").is_none());
+    }
+
+    #[test]
+    fn find_exact_requires_full_label_and_role() {
+        let els = vec![
+            el(
+                "Siri helps you get things done, just by asking.",
+                "heading",
+                serde_json::Value::Null,
+            ),
+            el("Done", "button", serde_json::Value::Null),
+        ];
+        // No substring hits, and the role must match.
+        assert!(find_exact(&els, "Done", "button").is_some());
+        assert!(find_exact(&els, "done", "switch").is_none());
+        assert!(find_exact(&els, "get things done", "heading").is_none());
     }
 }

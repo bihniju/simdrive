@@ -5,6 +5,7 @@ export function applyTheme(theme: string) {
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   const dark = theme === "dark" || (theme === "system" && systemDark);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.documentElement.dataset.motion = state.config.reduce_motion ? "reduced" : "full";
 }
 
 export async function refreshDevices(): Promise<Device[]> {

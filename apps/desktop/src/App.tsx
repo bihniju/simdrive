@@ -93,7 +93,11 @@ export default function App() {
         else if (m.kind === "console") {
           pushConsole(m.title || "console", m.text || "");
           if (m.title === "host") setState("hostInfo", m.text || "");
-          if (m.title === "install") {
+          if (m.title === "siri" || m.title === "lean") {
+            const text = m.text || "done";
+            const ok = !text.includes("failed");
+            toast(ok ? "ok" : "error", text, ok ? 7000 : 10000);
+          } else if (m.title === "install") {
             const text = m.text || "install finished";
             const ok = text.startsWith("Installed");
             toast(ok ? "ok" : "error", text, ok ? 5000 : 9000);

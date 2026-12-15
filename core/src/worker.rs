@@ -45,6 +45,10 @@ pub enum CliAction {
     Launch(String, String),
     LaunchTerminate(String, String),
     Install(String, String),
+    SetSiri(String, bool),
+    LeanProfile(String),
+    Freeze(String),
+    Thaw(String),
     OpenUrl(String, String),
     Biometric(String, String),
     Rotate(String, String),
@@ -296,6 +300,28 @@ pub fn spawn(
                     };
                     let _ = ev.send(CliEvent::ConsoleOutput("install".into(), text));
                 }
+                CliAction::SetSiri(name, on) => {
+                    let res = backend.set_siri(&name, on);
+                    report(&res, &ev, if on { "siri on" } else { "siri off" });
+                    let text = match res {
+                        Ok(out) => {
+                            format!("Siri {}: {}", if on { "on" } else { "off" }, short(&out))
+                        }
+                        Err(e) => format!("Siri {} failed: {e}", if on { "on" } else { "off" }),
+                    };
+                    let _ = ev.send(CliEvent::ConsoleOutput("siri".into(), text));
+                }
+                CliAction::LeanProfile(name) => {
+                    let res = backend.lean_profile(&name);
+                    report(&res, &ev, "lean profile");
+                    let text = match res {
+                        Ok(out) => format!("Lean profile applied: {}", short(&out)),
+                        Err(e) => format!("Lean profile failed: {e}"),
+                    };
+                    let _ = ev.send(CliEvent::ConsoleOutput("lean".into(), text));
+                }
+                CliAction::Freeze(name) => report(&backend.freeze_device(&name), &ev, "freeze"),
+                CliAction::Thaw(name) => report(&backend.thaw_device(&name), &ev, "thaw"),
                 CliAction::OpenUrl(name, url) => {
                     report(&backend.open_url(&name, &url), &ev, "open-url")
                 }

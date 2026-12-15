@@ -137,6 +137,10 @@ fn action_from(kind: &str, p: &serde_json::Value) -> Result<CliAction, String> {
             CliAction::LaunchTerminate(dev()?, get_str(p, "bundleId").unwrap_or_default())
         }
         "install" => CliAction::Install(dev()?, get_str(p, "path").unwrap_or_default()),
+        "setSiri" => CliAction::SetSiri(dev()?, get_bool(p, "enabled")),
+        "leanProfile" => CliAction::LeanProfile(dev()?),
+        "freeze" => CliAction::Freeze(dev()?),
+        "thaw" => CliAction::Thaw(dev()?),
         "openUrl" => CliAction::OpenUrl(dev()?, get_str(p, "url").unwrap_or_default()),
         "biometric" => CliAction::Biometric(dev()?, get_str(p, "action").unwrap_or_default()),
         "rotate" => CliAction::Rotate(dev()?, get_str(p, "dir").unwrap_or_default()),

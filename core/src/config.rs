@@ -24,6 +24,10 @@ pub struct Config {
     pub serve_token: Option<String>,
     #[serde(default)]
     pub attach_on_start: bool,
+    /// Disable UI animations/transitions (also honoured via
+    /// prefers-reduced-motion at the CSS level).
+    #[serde(default)]
+    pub reduce_motion: bool,
 }
 
 fn default_width() -> u32 {
@@ -47,6 +51,7 @@ impl Default for Config {
             serve_host: None,
             serve_token: None,
             attach_on_start: false,
+            reduce_motion: false,
         }
     }
 }

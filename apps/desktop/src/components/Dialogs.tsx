@@ -88,6 +88,7 @@ export function SettingsDialog() {
   const [host, setHost] = createSignal("");
   const [token, setToken] = createSignal("");
   const [attach, setAttach] = createSignal(false);
+  const [reduceMotion, setReduceMotion] = createSignal(false);
 
   createEffect(() => {
     if (!state.settingsOpen) return;
@@ -99,6 +100,7 @@ export function SettingsDialog() {
     setHost(c.serve_host || "");
     setToken(c.serve_token || "");
     setAttach(c.attach_on_start);
+    setReduceMotion(!!c.reduce_motion);
   });
 
   const save = () => {
@@ -111,6 +113,7 @@ export function SettingsDialog() {
       serve_host: host().trim() || null,
       serve_token: token().trim() || null,
       attach_on_start: attach(),
+      reduce_motion: reduceMotion(),
     };
     void saveConfig(cfg);
     setState("settingsOpen", false);
@@ -159,6 +162,10 @@ export function SettingsDialog() {
         <label class="check">
           <input type="checkbox" checked={attach()} onChange={(e) => setAttach(e.currentTarget.checked)} />
           Attach to the last device on launch
+        </label>
+        <label class="check">
+          <input type="checkbox" checked={reduceMotion()} onChange={(e) => setReduceMotion(e.currentTarget.checked)} />
+          Reduce motion (disable UI animations)
         </label>
         <div class="hint">The token is stored in your user config file and never written to logs.</div>
       </Modal>

@@ -117,6 +117,38 @@ simdrive windows first (`pkill -x simdrive-deskto` matches the
 15-char truncated comm name), remove the stale socket (see MCP
 section above), and relaunch.
 
+## Simulator device
+
+**Device stuck in "starting", snapshot says "no app answers", boot
+times out waiting for home**
+Usually host load, not a broken device: simbox refuses to boot while
+the 1-minute load average is above 8 (`X86SIM_MAX_LOAD`), and a boot
+that squeezed through can leave SpringBoard too slow to finish. A
+device can also look dead to the AX reader while its screen is
+actually fine (`simbox native screenshot <name> --out shot.png`
+shows the truth). Recovery:
+
+    simbox native stop <name>
+    # wait for load to drop: uptime, or ps aux --sort=-%cpu
+    simbox native boot --no-wait-home <name>
+    # poll: simbox native devices --json  -> state running, home true
+    simbox native snapshot <name> --json
+
+`--no-wait-home` skips the fixed 180 s home deadline that fails on a
+loaded host; poll `devices --json` instead. If a launch reports a pid
+but `front` stays springboard, the AX tree is transitional: press
+Home and take a fresh snapshot before concluding the app did not
+open.
+
+**Siri automation walks the wrong screens**
+Turning Siri on shows onboarding that must be completed (Continue,
+then Not Now on "Improve Siri & Dictation"); turning it off shows a
+confirmation dialog with the same button label. When Siri is on,
+"Turn Off Siri" sits below the fold in the Siri pane, so it must be
+scrolled to. simdrive handles all three, but it matches labels
+exactly: a substring match would hit the "get things done" heading
+for "Done".
+
 ## Performance and disk
 
 **RAM pressure / swap thrashing**

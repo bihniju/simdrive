@@ -273,6 +273,16 @@ fn run(app: &AppHandle, agent: &AgentState, req: &Request) -> Result<Value, Stri
             "device": device,
             "locked": backend.is_locked(&need()?)?,
         })),
+        "device.siri" => {
+            let on = p
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .ok_or("missing enabled")?;
+            Ok(Value::String(backend.set_siri(&need()?, on)?))
+        }
+        "device.lean" => Ok(Value::String(backend.lean_profile(&need()?)?)),
+        "device.freeze" => Ok(Value::String(backend.freeze_device(&need()?)?)),
+        "device.thaw" => Ok(Value::String(backend.thaw_device(&need()?)?)),
         "device.install" => {
             let d = need()?;
             let path = p

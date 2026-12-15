@@ -81,7 +81,9 @@ impl Client {
                 path.display()
             )
         })?;
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(120)));
+        // Lean-profile style calls walk several Settings panes and can
+        // legitimately take minutes on a loaded host.
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(600)));
         let writer = stream.try_clone().map_err(|e| e.to_string())?;
         Ok(Self {
             reader: BufReader::new(stream),
