@@ -100,6 +100,7 @@ export default function App() {
           }
         } else if (m.kind === "snapshot") {
           setState("snapshot", m.snapshot || null);
+          if (m.snapshot) setState("locked", !!m.snapshot.locked);
           pushLog("AX snapshot: " + (m.snapshot?.elements.length || 0) + " elements", "ok");
           toast("ok", "AX snapshot: " + (m.snapshot?.elements.length || 0) + " elements");
         }

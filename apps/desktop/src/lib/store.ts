@@ -36,6 +36,7 @@ type State = {
   drawerFilter: "all" | "err";
   paletteOpen: boolean;
   recording: boolean;
+  locked: boolean | null;
   agentCursor: { x: number; y: number; visible: boolean; blocked: boolean; clicking: boolean; label: string };
   settingsOpen: boolean;
   newDeviceOpen: boolean;
@@ -83,6 +84,7 @@ export const [state, setState] = createStore<State>({
   drawerFilter: "all",
   paletteOpen: false,
   recording: false,
+  locked: null,
   agentCursor: { x: 0, y: 0, visible: false, blocked: false, clicking: false, label: "" },
   settingsOpen: false,
   newDeviceOpen: false,

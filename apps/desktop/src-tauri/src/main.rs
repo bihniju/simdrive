@@ -268,6 +268,13 @@ fn agent_result(
 }
 
 #[tauri::command]
+async fn device_locked(device: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || SimboxBackend.is_locked(&device))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 fn gate_mode() -> String {
     arbiter::load().mode.as_str().to_string()
 }
@@ -764,6 +771,7 @@ fn main() {
             gate_takeover,
             gate_release,
             set_current_device,
+            device_locked,
             agent_result,
             config_get,
             config_set,

@@ -207,6 +207,7 @@ fn tool_method(name: &str) -> Option<&'static str> {
         "simdrive_button" => "device.button",
         "simdrive_screenshot" => "device.screenshot",
         "simdrive_ax" => "device.ax",
+        "simdrive_device_locked" => "device.locked",
         "simdrive_install" => "device.install",
         "simdrive_launch" => "device.launch",
         "simdrive_ui_elements" => "ui.elements",
@@ -346,6 +347,12 @@ fn tools() -> Value {
         t(
             "simdrive_ax",
             "Read the accessibility tree of the device: elements with ref, label, role, frame, app and value.",
+            json!({ "device": device_prop() }),
+            &[]
+        ),
+        t(
+            "simdrive_device_locked",
+            "Report whether the device is currently locked (Lock Screen up).",
             json!({ "device": device_prop() }),
             &[]
         ),

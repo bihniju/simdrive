@@ -66,6 +66,10 @@ pub struct Snapshot {
     pub screen: Option<[f32; 2]>,
     #[serde(default)]
     pub front: Option<Vec<String>>,
+    /// True when the Lock Screen is up. simbox omits the field when
+    /// unlocked, hence the default.
+    #[serde(default)]
+    pub locked: bool,
 }
 
 pub trait DeviceBackend {
@@ -74,6 +78,10 @@ pub trait DeviceBackend {
     fn create_and_boot(&self, name: &str) -> Result<String, String>;
     fn stop(&self, name: &str) -> Result<String, String>;
     fn snapshot(&self, name: &str) -> Result<Snapshot, String>;
+    /// Whether the device Lock Screen is up, per the AX snapshot.
+    fn is_locked(&self, name: &str) -> Result<bool, String> {
+        Ok(self.snapshot(name)?.locked)
+    }
     fn tap_target(&self, name: &str, target: &str) -> Result<String, String>;
     fn type_text(&self, name: &str, text: &str, submit: bool) -> Result<String, String>;
     fn swipe_dir(&self, name: &str, dir: &str) -> Result<String, String>;

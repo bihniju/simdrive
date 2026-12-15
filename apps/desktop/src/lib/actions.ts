@@ -122,6 +122,7 @@ export async function enterDevice(name: string, opts: { codec?: "jpeg" | "h264" 
       codec: useH264 ? "h264" : "jpeg",
     });
     pushLog("stream attached via " + info.host, "ok");
+    void refreshLock();
   } catch (err) {
     const msg = String(err);
     setState("stream", "error", msg);
@@ -156,6 +157,35 @@ export async function act(kind: string, payload: Record<string, unknown> = {}, w
   } catch (err) {
     pushLog(kind + " failed: " + String(err), "err");
     toast("error", kind + ": " + String(err));
+  }
+}
+
+export async function refreshLock() {
+  if (!state.current) return;
+  try {
+    const locked = await invoke<boolean>("device_locked", { device: state.current });
+    setState("locked", locked);
+  } catch {
+    // A snapshot event will correct the state when one arrives.
+  }
+}
+
+export async function toggleLock() {
+  if (!state.current) return;
+  const wasLocked = !!state.locked;
+  if (wasLocked) {
+    pushLog("unlocking device (home)…");
+    await act("button", { button: "home" });
+  } else {
+    pushLog("locking device…");
+    await act("button", { button: "lock" });
+  }
+  // The worker runs the simbox command asynchronously; poll the AX
+  // snapshot until the lock state actually flips (or give up).
+  for (let i = 0; i < 6; i++) {
+    await sleep(1500);
+    await refreshLock();
+    if (!!state.locked === !wasLocked) break;
   }
 }
 

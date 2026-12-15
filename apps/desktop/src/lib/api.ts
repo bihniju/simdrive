@@ -21,6 +21,7 @@ export type Snapshot = {
   elements: AxElement[];
   screen?: [number, number] | null;
   front?: string[] | null;
+  locked?: boolean;
 };
 
 export type ServeInfo = { host: string; token: string; device_id: string };

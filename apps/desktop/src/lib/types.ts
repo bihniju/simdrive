@@ -18,6 +18,7 @@ export type SnapshotLike = {
   }>;
   screen?: [number, number] | null;
   front?: string[] | null;
+  locked?: boolean;
 };
 
 export type FrameLike = { seq: number; w: number; h: number };

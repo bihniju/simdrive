@@ -336,3 +336,6 @@ a { color: var(--accent); text-decoration: none; }
 .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); animation: rec-pulse 1.2s ease-in-out infinite; }
 @keyframes rec-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 .rec-chip .btn { padding: 2px 8px; }
+@media (max-width: 1350px) {
+  .stats { display: none; }
+}

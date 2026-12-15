@@ -122,8 +122,8 @@ fn dispatch(app: &AppHandle, agent: &AgentState, req: &Request) -> Reply {
 /// waits for the gate.
 fn gate_allows(method: &str) -> bool {
     match method {
-        "app.status" | "devices.list" | "device.ax" | "device.screenshot" | "pairs.list"
-        | "gate.claim" | "gate.release" => true,
+        "app.status" | "devices.list" | "device.ax" | "device.locked" | "device.screenshot"
+        | "pairs.list" | "gate.claim" | "gate.release" => true,
         _ => arbiter::load().mode == Mode::Agent,
     }
 }
@@ -269,6 +269,10 @@ fn run(app: &AppHandle, agent: &AgentState, req: &Request) -> Result<Value, Stri
             let snap = backend.snapshot(&need()?)?;
             serde_json::to_value(snap).map_err(|e| e.to_string())
         }
+        "device.locked" => Ok(serde_json::json!({
+            "device": device,
+            "locked": backend.is_locked(&need()?)?,
+        })),
         "device.install" => {
             let d = need()?;
             let path = p

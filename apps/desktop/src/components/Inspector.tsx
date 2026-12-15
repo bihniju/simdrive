@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
-import { act } from "../lib/actions";
+import { act, refreshLock, toggleLock } from "../lib/actions";
 import { setState, state } from "../lib/store";
 import { Icon } from "./Icon";
 
@@ -10,6 +10,7 @@ function Section(props: { title: string; children: JSX.Element }) {
 }
 
 function Controls() {
+  onMount(() => void refreshLock());
   const [tapTarget, setTapTarget] = createSignal("");
   const [text, setText] = createSignal("");
   const [into, setInto] = createSignal("");
@@ -24,7 +25,7 @@ function Controls() {
       <Section title="Device">
         <div class="grid2">
           <button class="btn" onClick={() => void act("button", { button: "home" })}><Icon name="home" size={14} />Home</button>
-          <button class="btn" onClick={() => void act("button", { button: "lock" })}><Icon name="lock" size={14} />Lock</button>
+          <button class="btn" onClick={() => void toggleLock()} title={state.locked ? "Unlock the device (Home)" : "Lock the device"}><Icon name={state.locked ? "unlock" : "lock"} size={14} />{state.locked ? "Unlock" : "Lock"}</button>
           <button class="btn" onClick={() => void act("rotate", { dir: "left" })} title="Rotate left"><Icon name="rotate-ccw" size={14} />Rotate L</button>
           <button class="btn" onClick={() => void act("rotate", { dir: "right" })} title="Rotate right"><Icon name="rotate-cw" size={14} />Rotate R</button>
           <button class="btn" onClick={() => void act("screenshotSave", { dir: null })}><Icon name="camera" size={14} />Screenshot</button>
