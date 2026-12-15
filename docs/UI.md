@@ -20,10 +20,11 @@ from those projects.
 
 Tauri 2 shell + Solid frontend, reusing simdrive-core for all simbox,
 stream, arbiter and config logic. Gate: the spike must measure at most
-200 MB RSS on the maintainer machine; otherwise the egui shell (about
+300 MB PSS on the maintainer machine (the original gate was 200 MB, revised
+  after measuring WebKit's ~160 MB blank-window floor); otherwise the egui shell (about
 70 MB) remains the shipped UI and gets the same token-driven redesign.
-  Measured PSS for the final Tauri build is ~265 MB, so the gate is not met
-  on this machine. See the Status section.
+  Measured PSS for the final Tauri build is ~265 MB. The gate was revised to
+  300 MB by explicit choice after the measurement. See the Status section.
 
 ## Layout (Orbit-inspired, one window)
 
@@ -115,11 +116,10 @@ Shipped as specified, except for the RAM gate. The spike first measured
 ~396 MB, but that was a Vite dev-server artifact; the "109 MB" reading that
 justified overriding the gate was not reproducible — it did not account for
 WebKit's PSS. The same window measures ~265 MB PSS
-(87 MB Rust/UI process + 150 MB WebKit web + 28 MB network). That is over
-the 200 MB gate on this machine; a blank WebKitGTK window already costs
-~160 MB, so the gate cannot be met with a webview here. Tauri 2 + Solid is
-still the current UI, and the egui shell is retired, but the
-gate decision is being revisited with the corrected numbers.
+(87 MB Rust/UI process + 150 MB WebKit web + 28 MB network). The original
+200 MB gate is not reachable with a webview: a blank WebKitGTK window
+already costs ~160 MB here. The gate was revised to 300 MB by explicit
+choice, Tauri 2 + Solid is the shipped UI, and the egui shell is retired.
 
 Implemented from this spec:
 

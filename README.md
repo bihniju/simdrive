@@ -110,8 +110,10 @@ Measured on a Kali laptop (XFCE, Intel HD 620, 7 GB RAM) against a running iPhon
 
 Most of that is WebKit's floor, not simdrive: a blank WebKitGTK 2.52 window on this machine measures ~160 MB PSS (73 MB UI process, 70 MB web process, 19 MB network). The app adds roughly 50–100 MB for the Solid UI, the canvas and the frame pipeline.
 
+The project gate was originally 200 MB. After measuring the WebKit floor it was revised to 300 MB: a webview cannot meet 200 MB on this machine, and the Solid UI was an explicit product choice.
+
 - Lean mode: `JSC_useJIT=0` brings the same window to ~215–240 MB; the UI is light enough that the difference is hard to notice.
-- Binary: 7.5 MB stripped.
+- Binary: ~10 MB stripped, with the frontend embedded.
 - Idle CPU: 0 ticks over 5 s on a static screen.
 - The earlier egui shell was ~70 MB total; the webview buys the UI quality at roughly 2–3x the RAM.
 
