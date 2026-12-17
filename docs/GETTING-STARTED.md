@@ -103,6 +103,9 @@ Sanity-check the gate from a terminal (this is what agents run):
 - Tarball installs: download the new tarball and re-run
   `packaging/install.sh` (it overwrites the binaries in `~/.local/bin`).
 - AppImage: delete the old file, keep the new one.
+- Replace the app icon with any square PNG (64–4096 px): `simdrive icon my-icon.png`;
+  `simdrive icon` shows the active one, `simdrive icon --reset` restores the
+  built-in one. Relaunch simdrive to pick it up (see [SETTINGS.md](SETTINGS.md)).
 - Remove desktop entries any time with `simdrive --uninstall-desktop`.
 - User state lives in `~/.local/share/simdrive/` (gate file, logs) and
   config in `~/.config/simdrive/config.toml`; deleting those resets

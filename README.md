@@ -56,6 +56,7 @@ Agents can boot and drive simulators, but you cannot see what they are doing, an
 
 **Desktop**
 - `simdrive --install-desktop` (or the button in the app) adds a Desktop icon and app-menu entry.
+- Replace the app icon with any square PNG: `simdrive icon my-icon.png` (or set `icon = "..."` in `config.toml`); `simdrive icon --reset` restores the built-in one.
 - Settings: stream width/FPS, dark/light/system theme, screenshot directory, remote serve host and token, attach-last-device-on-start.
 - Shortcuts: `Ctrl+1` home, `Ctrl+2` re-enter current device, `F5` AX snapshot, `Esc` closes dialogs.
 
@@ -69,7 +70,7 @@ Download `simdrive-<version>-linux-x86_64.tar.gz` from GitHub Releases, unpack, 
     cd simdrive-<version>-linux-x86_64
     packaging/install.sh
 
-That installs `simdrive-desktop` and the `simdrive` CLI to `~/.local/bin`, the icon to your icon theme, and Desktop/app-menu entries.
+That installs `simdrive-desktop` and the `simdrive` CLI to `~/.local/bin`, the icon to your icon theme, and Desktop/app-menu entries. Swap the icon any time with `simdrive icon <square.png>` or `simdrive icon --reset`.
 
 An AppImage build (system libraries bundled) is attached to each GitHub release when available; build your own from the release binaries with `packaging/build-appimage.sh`.
 

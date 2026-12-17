@@ -47,7 +47,7 @@ cat > "$APPDIR/AppRun" <<'APPRUN'
 #!/bin/sh
 HERE=$(dirname "$(readlink -f "$0")")
 case "${1:-}" in
-  mcp|check|status|takeover|release|--help|-h|--install-desktop|--uninstall-desktop|--device|--home)
+  mcp|check|status|takeover|release|icon|--help|-h|--install-desktop|--uninstall-desktop|--device|--home)
     exec "$HERE/usr/bin/simdrive" "$@"
     ;;
   *)

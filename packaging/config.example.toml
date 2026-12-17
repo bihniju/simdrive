@@ -26,3 +26,8 @@ attach_on_start = false
 
 # Disable UI animations/transitions (OS reduced-motion is also honoured).
 # reduce_motion = false
+
+# Custom app icon: a square PNG, 64-4096 px (512x512 recommended).
+# Easiest way to set it: `simdrive icon /path/to/icon.png` (copies the file
+# into ~/.local/share/simdrive/icon.png and writes this key for you).
+# icon = "/home/you/Pictures/my-simdrive-icon.png"

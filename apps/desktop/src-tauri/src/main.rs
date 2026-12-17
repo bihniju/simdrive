@@ -24,12 +24,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::Emitter;
+use simdrive_core::icon;
+use tauri::{Emitter, Manager};
 
 mod bridge;
-
-const ICON_PNG: &[u8] = include_bytes!("../../../../assets/icons/simdrive.png");
-const ICON_SVG: &str = include_str!("../../../../assets/icons/simdrive.svg");
 
 struct WorkerTx(mpsc::Sender<CliAction>);
 struct LatestJpeg(Arc<Mutex<Vec<u8>>>);
@@ -293,6 +291,124 @@ fn gate_takeover(device: Option<String>) -> String {
 fn gate_release(device: Option<String>) -> String {
     let _ = arbiter::save(Mode::Agent, device.as_deref());
     "agent".to_string()
+}
+
+/// On X11, GTK's set_icon only updates the legacy WM_HINTS pixmap; panels
+/// like XFCE's tasklist read the _NET_WM_ICON property instead. Publish a
+/// multi-size ARGB icon list directly on the toplevel X11 window.
+#[cfg(target_os = "linux")]
+fn apply_linux_window_icon(win: &tauri::WebviewWindow, rgba: &image::RgbaImage) {
+    use gtk::glib::translate::ToGlibPtr;
+    use gtk::prelude::*;
+    let is_x11 = match std::env::var("GDK_BACKEND").ok().as_deref() {
+        Some("x11") => true,
+        Some("wayland") => false,
+        _ => std::env::var_os("WAYLAND_DISPLAY").is_none(),
+    };
+    if !is_x11 {
+        return;
+    }
+    let Ok(gtk_win) = win.gtk_window() else {
+        return;
+    };
+    let data = std::sync::Arc::new(x11_icon_data(rgba));
+    let apply = move |gdk_win: &gtk::gdk::Window| {
+        let raw: *mut gtk::gdk::ffi::GdkWindow = gdk_win.to_glib_none().0;
+        #[link(name = "gdk-3")]
+        extern "C" {
+            fn gdk_x11_window_get_xid(window: *mut std::ffi::c_void) -> u64;
+        }
+        let xid = unsafe { gdk_x11_window_get_xid(raw as *mut std::ffi::c_void) };
+        if xid == 0 {
+            return;
+        }
+        unsafe { set_x11_prop(xid, &data) };
+        // Re-apply once the event loop has mapped the window: GTK/WM setup
+        // during startup can reset window properties.
+        let later = data.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
+            unsafe { set_x11_prop(xid, &later) };
+        });
+    };
+    if let Some(gdk_win) = gtk_win.window() {
+        apply(&gdk_win);
+    } else {
+        // Not realized yet: apply as soon as GTK creates the GdkWindow.
+        gtk_win.connect_realize(move |w| {
+            if let Some(gdk_win) = w.window() {
+                apply(&gdk_win);
+            }
+        });
+    }
+}
+
+/// Pixels laid out the way _NET_WM_ICON expects: for each size, width,
+/// height, then width*height ARGB values (CARDINAL, one per Xlib long).
+#[cfg(target_os = "linux")]
+fn x11_icon_data(rgba: &image::RgbaImage) -> Vec<u64> {
+    let mut data = Vec::new();
+    for size in [16u32, 32, 48, 64, 128, 256] {
+        let resized = if rgba.width() == size && rgba.height() == size {
+            rgba.clone()
+        } else {
+            image::imageops::resize(rgba, size, size, image::imageops::FilterType::Lanczos3)
+        };
+        data.push(size as u64);
+        data.push(size as u64);
+        for p in resized.pixels() {
+            let [r, g, b, a] = p.0;
+            data.push(((a as u64) << 24) | ((r as u64) << 16) | ((g as u64) << 8) | b as u64);
+        }
+    }
+    data
+}
+
+#[cfg(target_os = "linux")]
+unsafe fn set_x11_prop(xid: u64, data: &[u64]) {
+    use std::ffi::c_void;
+    type XErrorHandler = Option<extern "C" fn(*mut c_void, *mut c_void) -> i32>;
+    #[link(name = "X11")]
+    extern "C" {
+        fn XOpenDisplay(name: *const i8) -> *mut c_void;
+        fn XInternAtom(dpy: *mut c_void, name: *const i8, only_if_exists: i32) -> u64;
+        fn XChangeProperty(
+            dpy: *mut c_void,
+            w: u64,
+            prop: u64,
+            typ: u64,
+            format: i32,
+            mode: i32,
+            data: *const u8,
+            nelements: i32,
+        ) -> i32;
+        fn XSync(dpy: *mut c_void, discard: i32) -> i32;
+        fn XCloseDisplay(dpy: *mut c_void) -> i32;
+        fn XSetErrorHandler(handler: XErrorHandler) -> XErrorHandler;
+    }
+    // A window closing mid-startup must not trip Xlib's default fatal handler.
+    extern "C" fn ignore_x_error(_: *mut c_void, _: *mut c_void) -> i32 {
+        0
+    }
+    let dpy = XOpenDisplay(std::ptr::null());
+    if dpy.is_null() {
+        return;
+    }
+    let atom = XInternAtom(dpy, b"_NET_WM_ICON\0".as_ptr() as *const i8, 0);
+    let old_handler = XSetErrorHandler(Some(ignore_x_error));
+    // format 32 expects an array of C longs (one 32-bit value per long on LP64).
+    XChangeProperty(
+        dpy,
+        xid,
+        atom,
+        6, // XA_CARDINAL
+        32,
+        0, // PropModeReplace
+        data.as_ptr() as *const u8,
+        data.len() as i32,
+    );
+    XSync(dpy, 0);
+    XSetErrorHandler(old_handler);
+    XCloseDisplay(dpy);
 }
 
 #[tauri::command]
@@ -663,7 +779,7 @@ fn desktop_entry(exec: &str) -> String {
     } else {
         exec.to_string()
     };
-    format!("[Desktop Entry]\nType=Application\nName=simdrive\nGenericName=iOS Simulator Viewer\nComment=Viewer and co-driver for simbox iOS simulators\nExec={exec_field}\nIcon=simdrive\nTerminal=false\nCategories=Development;Utility;\nKeywords=ios;simulator;simbox;viewer;\nStartupWMClass=simdrive\nStartupNotify=true\n")
+    format!("[Desktop Entry]\nType=Application\nName=simdrive\nGenericName=iOS Simulator Viewer\nComment=Viewer and co-driver for simbox iOS simulators\nExec={exec_field}\nIcon=simdrive\nTerminal=false\nCategories=Development;Utility;\nKeywords=ios;simulator;simbox;viewer;\nStartupWMClass=simdrive-desktop\nStartupNotify=true\n")
 }
 
 #[tauri::command]
@@ -675,29 +791,26 @@ fn install_desktop() -> Result<Vec<String>, String> {
     let entry = desktop_entry(&exe);
     let data = data_home();
     let apps = data.join("applications/simdrive.desktop");
-    let icon512 = data.join("icons/hicolor/512x512/apps/simdrive.png");
-    let icon_svg = data.join("icons/hicolor/scalable/apps/simdrive.svg");
     let desktop = simdrive_core::simbox::home_dir().join("Desktop/simdrive.desktop");
-    for p in [&apps, &icon512, &icon_svg, &desktop] {
+    for p in [&apps, &desktop] {
         if let Some(parent) = p.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
     }
+    let cfg = simdrive_core::config::load();
     std::fs::write(&apps, &entry).map_err(|e| e.to_string())?;
-    std::fs::write(&icon512, ICON_PNG).map_err(|e| e.to_string())?;
-    std::fs::write(&icon_svg, ICON_SVG).map_err(|e| e.to_string())?;
+    let mut written = vec![apps.to_string_lossy().into_owned()];
+    for p in icon::install_theme_icons(&cfg)? {
+        written.push(p.to_string_lossy().into_owned());
+    }
     std::fs::write(&desktop, &entry).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&desktop, std::fs::Permissions::from_mode(0o755));
     }
-    Ok(vec![
-        apps.to_string_lossy().into_owned(),
-        icon512.to_string_lossy().into_owned(),
-        icon_svg.to_string_lossy().into_owned(),
-        desktop.to_string_lossy().into_owned(),
-    ])
+    written.push(desktop.to_string_lossy().into_owned());
+    Ok(written)
 }
 
 fn main() {
@@ -801,6 +914,20 @@ fn main() {
                 .expect("worker receiver available once");
             let (ev_tx, ev_rx) = mpsc::channel::<CliEvent>();
             let _ = simdrive_core::worker::spawn(rx, ev_tx, Arc::new(|| {}));
+            // Follow the configured custom icon (built-in icon otherwise).
+            if let Some(win) = app.get_webview_window("main") {
+                let cfg = simdrive_core::config::load();
+                let png = icon::active_png(&cfg);
+                if let Ok(img) = image::load_from_memory(&png) {
+                    let rgba = img.to_rgba8();
+                    let (w, h) = (rgba.width(), rgba.height());
+                    let raw = rgba.clone().into_raw();
+                    let img = tauri::image::Image::new_owned(raw, w, h);
+                    let _ = win.set_icon(img);
+                    #[cfg(target_os = "linux")]
+                    apply_linux_window_icon(&win, &rgba);
+                }
+            }
             let handle = app.handle().clone();
             bridge::spawn(handle.clone(), agent_for_setup.clone());
             std::thread::spawn(move || {

@@ -24,6 +24,31 @@ to defaults. A ready-to-copy annotated version is
 | `serve_token` | string | — | Bearer token for `serve_host` when it requires one. Stored only in this file; never logged. |
 | `attach_on_start` | bool | `false` | Open the last device directly in the viewer at launch instead of Home. |
 | `reduce_motion` | bool | `false` | Disable UI animations/transitions. The OS-level `prefers-reduced-motion` setting is honoured automatically too. |
+| `icon` | string | — | Path to a custom app icon: square PNG, 64–4096 px (512×512 recommended). Unset/empty = built-in icon. Set it with `simdrive icon FILE.png`. |
+
+### Changing the app icon
+
+The built-in icon is the glowing phone + racing-loop mark. You can replace it
+with any square PNG:
+
+    simdrive icon ~/Pictures/my-icon.png   # set a custom icon
+    simdrive icon                          # show which icon is active
+    simdrive icon --reset                  # back to the built-in icon
+
+`simdrive icon FILE.png` validates the image, copies it to
+`~/.local/share/simdrive/icon.png`, writes `icon = "..."` into
+`config.toml`, and refreshes the installed hicolor theme icons (and the
+Desktop copy of the launcher) when the desktop entry exists. Relaunch the app
+to see it in the window title bar and taskbar; if a launcher still shows the
+old icon, log out/in or restart the panel (icon caches are per desktop
+environment).
+
+You can also set `icon = "/path/to/icon.png"` by hand (a leading `~/` is
+expanded) and run `simdrive --install-desktop` (or `packaging/install.sh`)
+to update the Desktop/app-menu entries. If the configured file is missing or
+invalid, simdrive falls back to the built-in icon. The AppImage's own
+launcher icon is fixed when the AppImage is built; its window/taskbar icon
+still follows `config.toml`.
 
 Notes:
 
@@ -188,6 +213,7 @@ current list before relying on obscure ones:
 | `~/.config/simdrive/config.toml` | simdrive config (section 1). |
 | `~/.local/share/simdrive/state.json` | Takeover gate state (`simdrive status` prints it). |
 | `~/.local/share/simdrive/simdrive.log` | simdrive file log. |
+| `~/.local/share/simdrive/icon.png` | Custom app icon copied by `simdrive icon FILE.png` (when set). |
 | `$XDG_RUNTIME_DIR/simdrive/control.sock` | MCP control socket (desktop app ↔ `simdrive mcp`). |
 | `~/.config/x86sim/serve-tokens.json` | x86sim serve tokens. **Secret.** |
 | `~/.local/share/x86sim/var/device-<id>/` | Per-device simulator data (the big one). |

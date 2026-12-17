@@ -6,10 +6,12 @@
 //! - worker: sequential CLI action thread with typed events
 //! - arbiter: agent/human takeover gate (state file + CLI contract)
 //! - config: TOML user configuration
+//! - icon: built-in and user-replaceable app icon
 
 pub mod arbiter;
 pub mod config;
 pub mod control;
+pub mod icon;
 pub mod simbox;
 pub mod stream;
 pub mod worker;

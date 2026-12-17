@@ -8,5 +8,5 @@ Icon=simdrive
 Terminal=false
 Categories=Development;Utility;
 Keywords=ios;simulator;simbox;viewer;
-StartupWMClass=simdrive
+StartupWMClass=simdrive-desktop
 StartupNotify=true

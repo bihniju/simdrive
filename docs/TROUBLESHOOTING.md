@@ -149,6 +149,14 @@ scrolled to. simdrive handles all three, but it matches labels
 exactly: a substring match would hit the "get things done" heading
 for "Done".
 
+**Changed the icon with `simdrive icon`, but the launcher/taskbar still shows the old one**
+Relaunch simdrive (window/taskbar icons are read at startup), and check
+`simdrive icon` to confirm the custom file is active. If the file manager or
+app menu is stale, log out/in or restart the panel — XFCE/GNOME/KDE cache
+icon themes. Run `simdrive --install-desktop` if you installed from a
+tarball and changed `icon` by editing `config.toml` directly. A missing or
+non-square PNG falls back to the built-in icon.
+
 ## Performance and disk
 
 **RAM pressure / swap thrashing**

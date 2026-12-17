@@ -28,6 +28,9 @@ pub struct Config {
     /// prefers-reduced-motion at the CSS level).
     #[serde(default)]
     pub reduce_motion: bool,
+    /// Path to a custom app icon (square PNG, 64-4096 px). None = built-in icon.
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 fn default_width() -> u32 {
@@ -52,6 +55,7 @@ impl Default for Config {
             serve_token: None,
             attach_on_start: false,
             reduce_motion: false,
+            icon: None,
         }
     }
 }
@@ -98,6 +102,7 @@ mod tests {
         assert_eq!(c.stream_width, 900);
         assert_eq!(c.stream_fps, 20);
         assert_eq!(c.theme, "dark");
+        assert!(c.icon.is_none());
     }
 
     #[test]

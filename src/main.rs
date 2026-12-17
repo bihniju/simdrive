@@ -4,6 +4,7 @@
 //!   simdrive                     GUI: home screen with all devices
 //!   simdrive --device NAME       GUI: open NAME in the viewer directly
 //!   simdrive --install-desktop   install icon + Desktop/app-menu entries
+//!   simdrive icon [FILE|--reset] show or replace the app icon (square PNG)
 //!   simdrive --uninstall-desktop remove those entries
 //!   simdrive check               exit 0 = agent may drive, 10 = human took over
 //!   simdrive status              print arbiter state as JSON
@@ -14,16 +15,14 @@ mod app;
 mod mcp;
 
 use simdrive_core::arbiter::{self, Mode};
-use simdrive_core::{config, simbox};
+use simdrive_core::{config, icon, simbox};
 use std::path::PathBuf;
-
-const ICON_PNG: &[u8] = include_bytes!("../assets/icons/simdrive.png");
-const ICON_SVG: &str = include_str!("../assets/icons/simdrive.svg");
 
 fn print_usage() {
     println!("simdrive — viewer + co-driver for simbox iOS simulators");
     println!("  simdrive [--device NAME]      open the GUI (home screen, or a device)");
     println!("  simdrive --install-desktop    install Desktop icon + app-menu entry");
+    println!("  simdrive icon [FILE|--reset]  show or replace the app icon (square PNG)");
     println!("  simdrive --uninstall-desktop  remove desktop entries");
     println!("  simdrive check                exit 0 if agent may drive, 10 if human took over");
     println!("  simdrive status               arbiter state JSON");
@@ -49,7 +48,7 @@ Icon=simdrive
 Terminal=false
 Categories=Development;Utility;
 Keywords=ios;simulator;simbox;viewer;
-StartupWMClass=simdrive
+StartupWMClass=simdrive-desktop
 StartupNotify=true
 "
     )
@@ -66,12 +65,10 @@ fn data_home() -> PathBuf {
 
 fn desktop_files() -> Vec<PathBuf> {
     let data = data_home();
-    vec![
-        data.join("applications/simdrive.desktop"),
-        data.join("icons/hicolor/512x512/apps/simdrive.png"),
-        data.join("icons/hicolor/scalable/apps/simdrive.svg"),
-        simbox::home_dir().join("Desktop/simdrive.desktop"),
-    ]
+    let mut paths = vec![data.join("applications/simdrive.desktop")];
+    paths.extend(icon::theme_icon_paths());
+    paths.push(simbox::home_dir().join("Desktop/simdrive.desktop"));
+    paths
 }
 
 fn install_desktop() -> Result<Vec<PathBuf>, String> {
@@ -83,17 +80,15 @@ fn install_desktop() -> Result<Vec<PathBuf>, String> {
     let data = data_home();
     let written: Vec<PathBuf> = desktop_files();
     let apps = data.join("applications/simdrive.desktop");
-    let icon512 = data.join("icons/hicolor/512x512/apps/simdrive.png");
-    let icon_svg = data.join("icons/hicolor/scalable/apps/simdrive.svg");
     let desktop = simbox::home_dir().join("Desktop/simdrive.desktop");
     for p in &written {
         if let Some(parent) = p.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
     }
+    let cfg = config::load();
     std::fs::write(&apps, &entry).map_err(|e| format!("{}: {e}", apps.display()))?;
-    std::fs::write(&icon512, ICON_PNG).map_err(|e| format!("{}: {e}", icon512.display()))?;
-    std::fs::write(&icon_svg, ICON_SVG).map_err(|e| format!("{}: {e}", icon_svg.display()))?;
+    icon::install_theme_icons(&cfg)?;
     std::fs::write(&desktop, &entry).map_err(|e| format!("{}: {e}", desktop.display()))?;
     #[cfg(unix)]
     {
@@ -110,8 +105,9 @@ fn uninstall_desktop() {
     }
 }
 
-fn window_icon() -> Option<egui::IconData> {
-    let img = image::load_from_memory(ICON_PNG).ok()?;
+fn window_icon(cfg: &config::Config) -> Option<egui::IconData> {
+    let png = icon::active_png(cfg);
+    let img = image::load_from_memory(&png).ok()?;
     let rgba = img.to_rgba8();
     let (w, h) = (rgba.width(), rgba.height());
     Some(egui::IconData {
@@ -119,6 +115,21 @@ fn window_icon() -> Option<egui::IconData> {
         width: w,
         height: h,
     })
+}
+
+fn icon_command(args: &[String]) -> Result<String, String> {
+    match args.first().map(|s| s.as_str()) {
+        None => Ok(icon::summary(&config::load())),
+        Some("--reset") | Some("reset") => icon::reset(),
+        Some("-h") | Some("--help") | Some("help") => {
+            Ok("usage: simdrive icon [FILE.png | --reset]
+  no args   show the active app icon
+  FILE.png  use a square PNG (64-4096 px, 512x512 recommended) as the app icon
+  --reset   go back to the built-in icon"
+                .to_string())
+        }
+        Some(path) => icon::set(std::path::Path::new(path)),
+    }
 }
 
 fn main() {
@@ -167,6 +178,13 @@ fn main() {
                 std::process::exit(1);
             }
         },
+        Some("icon") => match icon_command(&args[1..]) {
+            Ok(msg) => println!("{msg}"),
+            Err(e) => {
+                eprintln!("icon: {e}");
+                std::process::exit(1);
+            }
+        },
         Some("--uninstall-desktop") => uninstall_desktop(),
         Some("mcp") => std::process::exit(mcp::serve()),
         Some("--help" | "-h" | "help") => print_usage(),
@@ -200,7 +218,7 @@ fn main() {
                 .with_inner_size([1180.0, 820.0])
                 .with_min_inner_size([760.0, 520.0])
                 .with_title("simdrive — iOS simulator");
-            if let Some(icon) = window_icon() {
+            if let Some(icon) = window_icon(&cfg) {
                 viewport = viewport.with_icon(icon);
             }
             let options = eframe::NativeOptions {
